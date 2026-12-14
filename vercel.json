@@ -1,0 +1,7 @@
+{
+  "rewrites": [{ "source": "/r/:code", "destination": "/api/go?code=:code" }],
+  "redirects": [{ "source": "/crm", "destination": "/crm/", "permanent": false }],
+  "headers": [
+    { "source": "/crm/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
+  ]
+}
