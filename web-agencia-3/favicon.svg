@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="glow" cx="70%" cy="25%" r="80%">
+      <stop offset="0" stop-color="#4c1d95" stop-opacity=".75"/>
+      <stop offset=".55" stop-color="#1a0833" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#0b0414" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arrow" gradientUnits="userSpaceOnUse" x1="497" y1="680" x2="918" y2="365">
+      <stop offset="0" stop-color="#7c3aed"/><stop offset="1" stop-color="#c084fc"/>
+    </linearGradient>
+    <clipPath id="gapClip"><rect x="655" y="290" width="270" height="435"/></clipPath>
+    <mask id="gap" maskUnits="userSpaceOnUse" x="380" y="290" width="545" height="435">
+      <rect x="380" y="290" width="545" height="435" fill="#fff"/>
+      <path d="M600 640 C700 600 790 540 860 455" stroke="#000" stroke-width="48" fill="none" clip-path="url(#gapClip)"/>
+    </mask>
+  </defs>
+  <rect width="512" height="512" fill="#0b0414"/>
+  <rect width="512" height="512" fill="url(#glow)"/>
+  <g transform="translate(86 108) scale(.62)">
+    <g transform="translate(-380 -290)">
+      <path d="M388 718 L585 300 L665 300 L866 718 L778 718 L628 405 L476 718 Z" fill="#fff" mask="url(#gap)"/>
+      <path d="M497 668 C620 625 760 560 842 450 L870 466 C792 572 640 640 500 677 Z" fill="url(#arrow)"/>
+      <polygon points="790,428 918,365 903,492 872,464 848,449" fill="url(#arrow)"/>
+    </g>
+  </g>
+</svg>
