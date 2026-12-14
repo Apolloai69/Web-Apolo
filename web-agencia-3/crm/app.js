@@ -1,16 +1,66 @@
-/* Panel CRM de enlaces NFC y QR de Apolo. Sin dependencias salvo qrcode.js. */
+/* =========================================================
+   APOLO MK · Panel de tarjetas NFC y QR
+   Sin dependencias salvo qrcode.js
+   ========================================================= */
 (function () {
   "use strict";
 
   var root = document.getElementById("app");
   var BASE = window.location.origin;
-  var state = {
-    admin: null,
-    clients: null,
-    tab: "clientes",
-    query: "",
-    error: null,
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var state = { admin: null, clients: null, tab: "clientes", query: "", error: null };
+
+  // ---------- Logo APOLO (mismo SVG que la web) ----------
+  var A_PATH = "M388 718 L585 300 L665 300 L866 718 L778 718 L628 405 L476 718 Z";
+  document.body.insertAdjacentHTML("afterbegin",
+    '<svg class="svg-sprite" aria-hidden="true" focusable="false"><defs>' +
+    '<linearGradient id="apoloArrow" gradientUnits="userSpaceOnUse" x1="497" y1="680" x2="918" y2="365"><stop offset="0" stop-color="#7c3aed"/><stop offset="1" stop-color="#a855f7"/></linearGradient>' +
+    '<clipPath id="apoloClip"><rect x="655" y="290" width="270" height="435"/></clipPath>' +
+    '<mask id="apoloGap" maskUnits="userSpaceOnUse" x="380" y="290" width="545" height="435"><rect x="380" y="290" width="545" height="435" fill="#fff"/><path d="M600 640 C700 600 790 540 860 455" stroke="#000" stroke-width="48" fill="none" clip-path="url(#apoloClip)"/></mask>' +
+    '<symbol id="apolo-mark" viewBox="380 290 545 435"><path d="' + A_PATH + '" style="fill:#fff" mask="url(#apoloGap)"/>' +
+    '<path d="M497 668 C620 625 760 560 842 450 L870 466 C792 572 640 640 500 677 Z" style="fill:url(#apoloArrow)"/>' +
+    '<polygon points="790,428 918,365 903,492 872,464 848,449" style="fill:url(#apoloArrow)"/></symbol></defs></svg>');
+
+  function lockup(variant) {
+    var s = document.createElement("span");
+    s.className = "lockup " + (variant || "");
+    s.innerHTML = '<svg class="mark" viewBox="0 0 545 435" aria-hidden="true"><use href="#apolo-mark" width="545" height="435"/></svg>' +
+      '<span class="lk-text"><span class="lk-apolo">APOLO</span><span class="lk-mk"><i></i>MARKETING<i></i></span></span>';
+    return s;
+  }
+
+  var ICONS = {
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    back: '<path d="M15 18l-6-6 6-6"/>',
+    qr: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>',
+    nfc: '<path d="M6 8.3a6 6 0 0 1 0 7.4M9.5 6a10 10 0 0 1 0 12M13 4a14 14 0 0 1 0 16"/><circle cx="3" cy="12" r="1"/>',
+    star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+    down: '<path d="M12 3v12M6 11l6 6 6-6M4 21h16"/>',
+    ext: '<path d="M14 4h6v6M10 14 20 4M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>',
+    print: '<path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><rect x="6" y="14" width="12" height="7" rx="1"/>',
+    file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+    card: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 15h4"/><path d="M15.5 9.5a3 3 0 0 1 0 4M18 8a6 6 0 0 1 0 7"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'
   };
+  function icon(name) {
+    var s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 24 24");
+    s.setAttribute("fill", "none");
+    s.setAttribute("stroke", "currentColor");
+    s.setAttribute("stroke-width", "2");
+    s.setAttribute("stroke-linecap", "round");
+    s.setAttribute("stroke-linejoin", "round");
+    s.setAttribute("aria-hidden", "true");
+    s.setAttribute("width", "18");
+    s.setAttribute("height", "18");
+    s.setAttribute("class", "ic");
+    s.innerHTML = ICONS[name] || "";
+    return s;
+  }
 
   // ---------- utilidades ----------
   function h(tag, attrs) {
@@ -21,17 +71,18 @@
       if (v === null || v === undefined || v === false) return;
       if (k === "class") el.className = v;
       else if (k === "text") el.textContent = v;
+      else if (k === "style" && typeof v === "object") Object.keys(v).forEach(function (p) { el.style.setProperty(p, v[p]); });
       else if (k.indexOf("on") === 0) el.addEventListener(k.slice(2), v);
       else if (k === "value") el.value = v;
       else el.setAttribute(k, v === true ? "" : v);
     });
-    for (var i = 2; i < arguments.length; i++) {
-      var c = arguments[i];
-      if (c === null || c === undefined || c === false) continue;
-      if (Array.isArray(c)) c.forEach(function (x) { if (x) el.appendChild(typeof x === "string" ? document.createTextNode(x) : x); });
-      else el.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
-    }
+    for (var i = 2; i < arguments.length; i++) append(el, arguments[i]);
     return el;
+  }
+  function append(el, c) {
+    if (c === null || c === undefined || c === false) return;
+    if (Array.isArray(c)) return c.forEach(function (x) { append(el, x); });
+    el.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
   }
 
   function api(path, method, body) {
@@ -39,7 +90,7 @@
       method: method || "GET",
       headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
-      credentials: "same-origin",
+      credentials: "same-origin"
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok) {
@@ -56,60 +107,118 @@
     return String(v || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
       .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
   }
-
-  function hostOf(url) {
-    try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return url; }
+  function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return url; } }
+  function isFree(c) { return !c.name && !c.destination; }
+  function initials(name) {
+    var p = String(name || "").trim().split(/\s+/);
+    return ((p[0] || "")[0] || "").toUpperCase() + ((p[1] || "")[0] || "").toUpperCase();
+  }
+  function greeting() {
+    var hr = new Date().getHours();
+    return hr < 6 ? "Buenas noches" : hr < 14 ? "Buenos días" : hr < 21 ? "Buenas tardes" : "Buenas noches";
+  }
+  function timeAgo(iso) {
+    if (!iso) return "sin visitas";
+    var s = (Date.now() - new Date(iso).getTime()) / 1000;
+    if (s < 60) return "hace un momento";
+    if (s < 3600) return "hace " + Math.floor(s / 60) + " min";
+    if (s < 86400) return "hace " + Math.floor(s / 3600) + " h";
+    return "hace " + Math.floor(s / 86400) + " d";
   }
 
-  function isFree(c) { return !c.name && !c.destination; }
+  function mount(nodes) {
+    root.replaceChildren();
+    append(root, nodes);
+    root.firstElementChild && root.firstElementChild.classList.add("view");
+    bindSpotlight();
+  }
 
   var toastTimer;
   function toast(msg) {
-    var old = document.querySelector(".crm-toast");
+    var old = document.querySelector(".toast");
     if (old) old.remove();
-    var t = h("div", { class: "crm-toast", text: msg });
+    var t = h("div", { class: "toast", text: msg });
     document.body.appendChild(t);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.remove(); }, 2200);
+    toastTimer = setTimeout(function () { t.remove(); }, 2400);
+  }
+
+  function celebrate() {
+    if (reduceMotion) return;
+    var colors = ["#8b5cf6", "#d946ef", "#f0abfc", "#a78bfa", "#ffffff"];
+    var wrap = h("div", { class: "burst" });
+    for (var i = 0; i < 36; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var d = 140 + Math.random() * 220;
+      wrap.appendChild(h("i", { style: {
+        "--c": colors[i % colors.length],
+        "--x": Math.cos(a) * d + "px",
+        "--y": Math.sin(a) * d + 160 + "px",
+        "--r": Math.random() * 720 - 360 + "deg",
+        "animation-delay": Math.random() * 120 + "ms"
+      } }));
+    }
+    document.body.appendChild(wrap);
+    if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+    setTimeout(function () { wrap.remove(); }, 1600);
+  }
+
+  function countUp(el, to) {
+    if (reduceMotion || to < 2) { el.textContent = String(to); return; }
+    var start = performance.now(), dur = 900;
+    (function step(now) {
+      var p = Math.min(1, (now - start) / dur);
+      el.textContent = String(Math.round(to * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) requestAnimationFrame(step);
+    })(start);
+  }
+
+  function bindSpotlight() {
+    root.querySelectorAll(".card").forEach(function (c) {
+      c.addEventListener("pointermove", function (e) {
+        var r = c.getBoundingClientRect();
+        c.style.setProperty("--mx", e.clientX - r.left + "px");
+        c.style.setProperty("--my", e.clientY - r.top + "px");
+      });
+    });
+  }
+
+  var glow = document.getElementById("cursorGlow");
+  if (glow && !reduceMotion) {
+    window.addEventListener("pointermove", function (e) {
+      glow.style.left = e.clientX + "px";
+      glow.style.top = e.clientY + "px";
+    }, { passive: true });
   }
 
   function qrCanvas(text, size) {
     var qr = qrcode(0, "H");
     qr.addData(text);
     qr.make();
-    var n = qr.getModuleCount();
-    var margin = 2;
+    var n = qr.getModuleCount(), margin = 2;
     var cell = Math.floor(size / (n + margin * 2));
     var canvas = document.createElement("canvas");
     canvas.width = canvas.height = cell * (n + margin * 2);
     var ctx = canvas.getContext("2d");
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "#160e26";
+    ctx.fillStyle = "#1c0a33";
     for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) {
       if (qr.isDark(r, c)) ctx.fillRect((c + margin) * cell, (r + margin) * cell, cell, cell);
     }
     return canvas;
   }
-
   function qrDataUrl(text, size) { return qrCanvas(text, size || 1024).toDataURL("image/png"); }
-
-  function brand() {
-    return h("div", { class: "crm-brand" },
-      h("div", { class: "crm-mark", "aria-hidden": "true", text: "A" }),
-      h("div", null, "APOLO", h("small", { text: "ENLACES NFC · QR" })));
-  }
 
   function topbar(left, title, right) {
     return h("header", { class: "crm-top" },
-      h("div", { class: "crm-wrap crm-top-in" }, left, title ? h("strong", { text: title }) : null, right || h("span", { style: "width:70px" })));
+      h("div", { class: "crm-wrap crm-top-in" }, left, title ? h("div", { class: "crm-top-title", text: title }) : null, right || h("span", { style: { width: "72px" } })));
   }
-
+  function backBtn(fn) { return h("button", { class: "chip-btn", onclick: fn, "aria-label": "Volver" }, icon("back"), "Volver"); }
   function field(label, input, hint, id) {
-    return h("div", { class: "crm-field" }, h("label", { for: id, text: label }), input, hint ? h("span", { class: "crm-hint" }, hint) : null);
+    return h("div", { class: "field" }, h("label", { for: id, text: label }), input, hint ? h("span", { class: "hint" }, hint) : null);
   }
-
-  function errorBox(msg) { return msg ? h("div", { class: "crm-error", text: msg }) : null; }
+  function errorBox(msg) { return msg ? h("div", { class: "error", text: msg }) : null; }
 
   // ---------- arranque ----------
   function boot() {
@@ -127,8 +236,7 @@
         renderDashboard();
       });
     }).catch(function (e) {
-      root.className = "crm crm-auth";
-      root.replaceChildren(h("div", { class: "crm-auth-card" }, brand(), errorBox(e.message)));
+      mount(h("div", { class: "auth" }, h("div", { class: "auth-card" }, lockup("stack xl"), errorBox(e.message))));
     });
   }
 
@@ -140,20 +248,15 @@
       });
   }
 
-  // ---------- login / alta ----------
+  // ---------- acceso ----------
   function renderAuth(needsSetup) {
-    root.className = "crm crm-auth";
-    var code = h("input", { id: "code", autocapitalize: "characters", required: true });
-    var user = h("input", { id: "user", autocapitalize: "none", autocomplete: "username", required: true });
-    var pass = h("input", { id: "pass", type: "password", autocomplete: needsSetup ? "new-password" : "current-password", required: true });
+    var code = h("input", { id: "code", autocapitalize: "characters", autocomplete: "one-time-code", required: true, placeholder: "APOLO-XXXXXX" });
+    var user = h("input", { id: "user", autocapitalize: "none", autocomplete: "username", required: true, placeholder: "tu usuario" });
+    var pass = h("input", { id: "pass", type: "password", autocomplete: needsSetup ? "new-password" : "current-password", required: true, placeholder: "••••••••" });
     var err = h("div");
-    var btn = h("button", { class: "crm-save", text: needsSetup ? "Crear acceso" : "Entrar" });
-    var form = h("form", { class: "crm-auth-card" },
-      brand(),
-      h("h1", { text: needsSetup ? "Crea tu acceso" : "Entra al panel" }),
-      h("p", { class: "crm-sub", text: needsSetup
-        ? "Primera vez: usa el código de alta para crear tu usuario y contraseña."
-        : "Gestiona a dónde llevan los QR y las tarjetas NFC de tus clientes." }),
+    var label = needsSetup ? "Crear mi acceso" : "Entrar al panel";
+    var btn = h("button", { class: "btn btn-primary btn-lg" }, label, h("span", { class: "arrow", text: "→" }));
+    var form = h("form", null,
       needsSetup ? field("Código de alta", code, null, "code") : null,
       field("Usuario", user, null, "user"),
       field("Contraseña", pass, needsSetup ? "Mínimo 8 caracteres." : null, "pass"),
@@ -161,74 +264,126 @@
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       btn.disabled = true;
-      btn.textContent = "Un momento…";
+      btn.firstChild.textContent = "Un momento…";
       var body = needsSetup
         ? { action: "setup", code: code.value, username: user.value, password: pass.value }
         : { action: "login", username: user.value, password: pass.value };
       api("/api/auth", "POST", body).then(boot).catch(function (e2) {
-        err.replaceChildren(errorBox(e2.message));
+        err.replaceChildren(); append(err, errorBox(e2.message));
         btn.disabled = false;
-        btn.textContent = needsSetup ? "Crear acceso" : "Entrar";
+        btn.firstChild.textContent = label;
       });
     });
-    root.replaceChildren(form);
+    mount(h("div", { class: "auth" },
+      h("div", { class: "auth-card" },
+        lockup("stack xl"),
+        h("div", { style: { "margin-top": "22px" } }, h("span", { class: "eyebrow" }, h("span", { class: "dot" }), "Panel privado")),
+        h("h1", null, needsSetup ? "Crea tu " : "Tus tarjetas ", h("span", { class: "grad-text", text: needsSetup ? "acceso" : "NFC y QR" })),
+        h("p", { class: "sub", text: needsSetup
+          ? "Primera vez: usa el código de alta para crear tu usuario y contraseña."
+          : "Asigna en segundos las reseñas de Google de cada negocio." }),
+        form)));
+    setTimeout(function () { (needsSetup ? code : user).focus(); }, 300);
   }
 
-  // ---------- lista ----------
+  // ---------- panel ----------
   function renderDashboard() {
-    root.className = "crm";
     var all = state.clients || [];
     var free = all.filter(isFree);
+    var clients = all.filter(function (c) { return !isFree(c); });
+    var visits = all.reduce(function (s, c) { return s + (c.scans_total || 0); }, 0);
     var q = state.query.trim().toLowerCase();
-    var pool = state.tab === "libres" ? free : all.filter(function (c) { return !isFree(c); });
+    var pool = state.tab === "libres" ? free : clients;
     var list = q ? pool.filter(function (c) { return (c.name + " " + c.slug + " " + c.destination).toLowerCase().indexOf(q) >= 0; }) : pool;
+    var username = state.admin ? state.admin.username : "";
 
-    var search = h("input", { class: "crm-search", type: "search", placeholder: "Buscar cliente o código…", value: state.query });
+    var search = h("input", { type: "search", placeholder: state.tab === "libres" ? "Buscar código…" : "Buscar negocio o código…", value: state.query, "aria-label": "Buscar" });
     search.addEventListener("input", function () {
       state.query = search.value;
       var pos = search.selectionStart;
-      renderDashboard();
-      var s = root.querySelector(".crm-search");
-      s.focus();
-      try { s.setSelectionRange(pos, pos); } catch (e) {}
+      renderList();
+      search.focus();
+      try { search.setSelectionRange(pos, pos); } catch (e) {}
     });
 
-    var tabs = h("div", { class: "crm-tabs", role: "tablist" },
-      h("button", { role: "tab", "aria-selected": String(state.tab === "clientes"), onclick: function () { state.tab = "clientes"; renderDashboard(); }, text: "Clientes" }),
-      h("button", { role: "tab", "aria-selected": String(state.tab === "libres"), onclick: function () { state.tab = "libres"; renderDashboard(); }, text: "Tarjetas libres (" + free.length + ")" }));
+    var statEls = [h("b", { text: "0" }), h("b", { text: "0" }), h("b", { text: "0" })];
+    var stats = h("div", { class: "stats" },
+      h("div", { class: "stat", style: { "--i": 0 } }, statEls[0], h("span", { text: "clientes activos" })),
+      h("div", { class: "stat", style: { "--i": 1 } }, statEls[1], h("span", { text: "tarjetas libres" })),
+      h("div", { class: "stat", style: { "--i": 2 } }, statEls[2], h("span", { text: "visitas totales" })));
+
+    var tabs = h("div", { class: "tabs", role: "tablist", "data-tab": state.tab },
+      h("span", { class: "ind", "aria-hidden": "true" }),
+      h("button", { role: "tab", "aria-selected": String(state.tab === "clientes"), onclick: function () { switchTab("clientes"); } }, "Clientes", h("span", { class: "count", text: String(clients.length) })),
+      h("button", { role: "tab", "aria-selected": String(state.tab === "libres"), onclick: function () { switchTab("libres"); } }, "Libres", h("span", { class: "count", text: String(free.length) })));
+
+    var listWrap = h("div");
+    function renderList() {
+      var ql = state.query.trim().toLowerCase();
+      var items = ql ? pool.filter(function (c) { return (c.name + " " + c.slug + " " + c.destination).toLowerCase().indexOf(ql) >= 0; }) : pool;
+      listWrap.replaceChildren();
+      append(listWrap, [
+        state.clients === null && !state.error ? h("p", { class: "intro", text: "Cargando…" }) : null,
+        state.clients && !items.length ? emptyState(ql) : null,
+        h("div", { class: "list" }, items.map(clientCard))]);
+      bindSpotlight();
+    }
 
     var intro = state.tab === "clientes"
-      ? h("p", { class: "crm-sub", text: "Toca un cliente para cambiar a dónde lleva su QR o su tarjeta NFC." })
+      ? h("p", { class: "intro", text: "Toca un negocio para cambiar a dónde llevan su QR y su tarjeta NFC." })
       : h("div", null,
-          h("p", { class: "crm-sub", text: "Tarjetas y QR ya impresos, sin negocio. Al cerrar una venta, acerca la tarjeta al móvil (con la sesión abierta) o tócala aquí y pon el enlace de reseñas del negocio." }),
-          h("div", { class: "crm-actions", style: "margin-bottom:12px" },
-            h("button", { class: "crm-ghost", onclick: createCards, text: "+ Crear tarjetas" }),
-            free.length ? h("button", { class: "crm-ghost", onclick: function () { openPrint(free.map(function (c) { return c.slug; })); }, text: "Imprimir QR de las libres" }) : null,
-            free.length ? h("button", { class: "crm-ghost", onclick: function () { downloadCsv(free); }, text: "Descargar lista (CSV)" }) : null));
+          h("p", { class: "intro", text: "Tarjetas impresas sin negocio. Al cerrar una venta, acerca la tarjeta al móvil con la sesión abierta o tócala aquí." }),
+          h("div", { class: "actions", style: { "margin-bottom": "14px" } },
+            h("button", { class: "btn btn-primary", onclick: createCards }, icon("plus"), "Crear tarjetas"),
+            free.length ? h("button", { class: "btn btn-ghost", onclick: function () { openPrint(free.map(function (c) { return c.slug; })); } }, icon("print"), "Imprimir QR") : null,
+            free.length ? h("button", { class: "btn btn-ghost", onclick: function () { downloadCsv(free); } }, icon("file"), "CSV") : null));
 
-    var cards = list.map(function (c) {
-      var pill = isFree(c) ? h("span", { class: "crm-pill free", text: "LIBRE" })
-        : !c.destination ? h("span", { class: "crm-pill empty", text: "SIN ENLACE" })
-        : c.active ? h("span", { class: "crm-pill on", text: "ACTIVO" })
-        : h("span", { class: "crm-pill off", text: "PAUSADO" });
-      return h("button", { class: "crm-card", onclick: function () { openEditor(c); } },
-        h("div", { class: "crm-card-row" }, h("span", { class: "crm-card-name", text: c.name || "Tarjeta " + c.slug.toUpperCase() }), pill),
-        h("span", { class: "crm-card-dest", text: "/" + c.slug + " → " + (c.destination ? hostOf(c.destination) : "sin destino") }),
-        h("span", { class: "crm-card-meta" }, h("span", { text: c.scans_total + " visitas" })));
-    });
+    mount(h("div", null,
+      topbar(lockup(""), null, h("button", { class: "chip-btn", onclick: openSettings, "aria-label": "Ajustes" }, h("span", { class: "avatar", text: (username[0] || "A") }), username)),
+      h("main", { class: "crm-wrap", style: { "padding-bottom": "120px" } },
+        h("section", { class: "hello" },
+          h("span", { class: "eyebrow" }, h("span", { class: "dot" }), "Reseñas Google · NFC · QR"),
+          h("h1", null, greeting() + ", ", h("span", { class: "grad-text", text: username || "Apolo" })),
+          h("p", { text: "Tu centro de control para las tarjetas de reseñas de tus clientes." })),
+        stats, tabs, intro,
+        h("div", { class: "search" }, icon("search"), search),
+        errorBox(state.error),
+        listWrap),
+      h("button", { class: "btn btn-primary fab", onclick: function () { openEditor(null); } }, icon("plus"), "Nuevo cliente")));
+    renderList();
+    countUp(statEls[0], clients.filter(function (c) { return c.active && c.destination; }).length);
+    countUp(statEls[1], free.length);
+    countUp(statEls[2], visits);
+  }
 
-    var empty = state.clients && !list.length && !q
-      ? h("div", { class: "crm-empty", text: state.tab === "clientes"
-          ? "Aún no hay clientes. Asigna una tarjeta libre o pulsa Nuevo cliente."
-          : "No quedan tarjetas libres. Pulsa Crear tarjetas para generar códigos nuevos." })
-      : null;
+  function switchTab(t) {
+    if (state.tab === t) return;
+    state.tab = t;
+    state.query = "";
+    renderDashboard();
+  }
 
-    root.replaceChildren(
-      topbar(brand(), null, h("button", { class: "crm-iconbtn", onclick: openSettings, text: (state.admin ? state.admin.username : "") + " ⚙" })),
-      h("main", { class: "crm-wrap" }, tabs, intro, search, errorBox(state.error),
-        state.clients === null && !state.error ? h("p", { class: "crm-sub", style: "margin-top:16px", text: "Cargando…" }) : null,
-        empty, h("div", { class: "crm-list" }, cards)),
-      h("button", { class: "crm-fab", onclick: function () { openEditor(null); }, text: "+ Nuevo cliente" }));
+  function emptyState(q) {
+    if (q) return h("div", { class: "empty" }, h("div", { class: "big", text: "🔍" }), "No hay nada que coincida con “" + q + "”.");
+    return state.tab === "clientes"
+      ? h("div", { class: "empty" }, h("div", { class: "big", text: "✨" }), "Aún no hay clientes. Asigna una tarjeta libre o pulsa ", h("b", { text: "Nuevo cliente" }), ".")
+      : h("div", { class: "empty" }, h("div", { class: "big", text: "🪪" }), "No quedan tarjetas libres. Pulsa ", h("b", { text: "Crear tarjetas" }), " para generar códigos.");
+  }
+
+  function clientCard(c, i) {
+    var free = isFree(c);
+    var pill = free ? h("span", { class: "pill free", text: "LIBRE" })
+      : !c.destination ? h("span", { class: "pill empty", text: "SIN ENLACE" })
+      : c.active ? h("span", { class: "pill on", text: "ACTIVO" })
+      : h("span", { class: "pill off", text: "PAUSADO" });
+    return h("button", { class: "card", style: { "--i": Math.min(i, 12) }, onclick: function () { openEditor(c); } },
+      h("span", { class: "ico" }, free ? icon("card") : initials(c.name) || icon("card")),
+      h("span", { class: "name", text: c.name || "Tarjeta " + c.slug.toUpperCase() }),
+      pill,
+      h("span", { class: "dest" }, "/r/" + c.slug + "  →  ", h("b", { text: c.destination ? hostOf(c.destination) : "web de Apolo" })),
+      free ? null : h("span", { class: "meta" },
+        h("span", null, icon("eye"), c.scans_total + (c.scans_total === 1 ? " visita" : " visitas")),
+        h("span", null, icon("star"), timeAgo(c.last_scan))));
   }
 
   function createCards() {
@@ -236,14 +391,13 @@
     var count = Number(raw);
     if (!raw || !count || count < 1) return;
     api("/api/clients?batch=1", "POST", { count: count }).then(function (d) {
+      toast(d.codes.length + " tarjetas creadas");
       return loadClients().then(function () { state.tab = "libres"; openPrint(d.codes); });
     }).catch(function (e) { state.error = e.message; renderDashboard(); });
   }
 
   function downloadCsv(rows) {
-    var lines = ["codigo,url"].concat(rows.map(function (c) {
-      return [c.slug.toUpperCase(), BASE + "/r/" + c.slug].join(",");
-    }));
+    var lines = ["codigo,url"].concat(rows.map(function (c) { return [c.slug.toUpperCase(), BASE + "/r/" + c.slug].join(","); }));
     var a = h("a", { href: "data:text/csv;charset=utf-8," + encodeURIComponent(lines.join("\n")), download: "tarjetas-apolo.csv" });
     document.body.appendChild(a);
     a.click();
@@ -254,46 +408,45 @@
   function openEditor(c) {
     var isNew = !c;
     var isBlank = c && isFree(c);
-    var d = c ? Object.assign({}, c) : { name: "", slug: "", destination: "", nfc_destination: "", notes: "", active: 1 };
+    var d = c ? Object.assign({}, c) : { name: "", slug: "", destination: "", notes: "", active: 1 };
     var slugTouched = false;
     var active = !!d.active;
-    root.className = "crm";
 
-    var name = h("input", { id: "name", value: d.name, placeholder: "Ej. Juncal Alimentación", autofocus: isBlank || isNew });
+    var name = h("input", { id: "name", value: d.name, placeholder: "Ej. Juncal Alimentación", autocomplete: "off" });
     var slug = h("input", { id: "slug", value: d.slug, autocapitalize: "none" });
     name.addEventListener("input", function () { if (isNew && !slugTouched) slug.value = slugify(name.value); });
     slug.addEventListener("input", function () { slugTouched = true; });
     var dest = h("input", { id: "dest", type: "url", inputmode: "url", autocapitalize: "none", placeholder: "https://g.page/r/…/review", value: d.destination });
     var notes = h("textarea", { id: "notes", placeholder: "Contacto, plan contratado, fecha de entrega de la tarjeta…" });
     notes.value = d.notes || "";
-    var placeId = h("input", { class: "crm-search", style: "height:44px;font-size:15px", placeholder: "ChIJ…", autocapitalize: "none" });
+    var placeId = h("input", { placeholder: "Pega el Place ID (ChIJ…)", autocapitalize: "none", "aria-label": "Place ID" });
     var err = h("div");
 
-    var activeSwitch = h("button", { type: "button", class: "crm-switch", role: "switch", "aria-checked": String(active) });
+    var activeSwitch = h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(active), "aria-label": "Enlace activo" });
     activeSwitch.addEventListener("click", function () { active = !active; activeSwitch.setAttribute("aria-checked", String(active)); });
 
-    var stats = c && !isBlank ? h("div", { class: "crm-stats", style: "grid-template-columns:1fr 1fr" },
-      h("div", { class: "crm-stat" }, h("b", { text: String(c.scans_total) }), h("span", { text: "visitas (QR + NFC)" })),
-      h("div", { class: "crm-stat" }, h("b", { text: c.last_scan ? new Date(c.last_scan).toLocaleDateString("es-ES") : "—" }), h("span", { text: "última visita" }))) : null;
+    var stats = c && !isBlank ? h("div", { class: "mini-stats" },
+      h("div", { class: "stat", style: { "--i": 0 } }, h("b", { text: String(c.scans_total) }), h("span", { text: "visitas (QR + NFC)" })),
+      h("div", { class: "stat", style: { "--i": 1 } }, h("b", { style: { "font-size": "1.05rem", "padding": "6px 0" }, text: timeAgo(c.last_scan) }), h("span", { text: "última visita" }))) : null;
 
     var codeField = isNew
-      ? h("div", { class: "crm-field" }, h("label", { for: "slug", text: "Enlace fijo (lo que va en el QR y la tarjeta)" }),
-          h("div", { class: "crm-prefix" }, h("span", { text: "/r/" }), slug),
-          h("span", { class: "crm-hint", text: "Se crea una vez y no cambia. Lo que vas cambiando es el destino de abajo." }))
-      : h("div", { class: "crm-field" }, h("label", { text: "Código de la tarjeta" }),
-          h("div", { class: "crm-code", text: d.slug.toUpperCase() }),
-          h("span", { class: "crm-hint", text: "Es el código impreso en el QR y grabado en la tarjeta. No cambia nunca." }));
+      ? field("Enlace fijo (el que va en el QR y la tarjeta)", h("div", { class: "prefix" }, h("span", { text: "/r/" }), slug), "Se crea una vez y no cambia nunca.", "slug")
+      : h("div", { class: "field" }, h("label", { text: "Código de la tarjeta" }),
+          h("div", null, h("span", { class: "code-badge", text: d.slug.toUpperCase() })),
+          h("span", { class: "hint", text: "Va impreso en el QR y grabado en el chip. No cambia nunca." }));
 
-    var saveBtn = h("button", { class: "crm-save", text: isNew ? "Crear cliente" : "Guardar cambios" });
+    var saveLabel = isNew ? "Crear cliente" : isBlank ? "Asignar tarjeta" : "Guardar cambios";
+    var saveBtn = h("button", { class: "btn btn-primary btn-lg" }, saveLabel, h("span", { class: "arrow", text: "→" }));
     saveBtn.addEventListener("click", function () {
       saveBtn.disabled = true;
-      saveBtn.textContent = "Guardando…";
-      var body = { name: name.value, destination: dest.value, notes: notes.value, active: active };
+      saveBtn.firstChild.textContent = "Guardando…";
+      var body = { name: name.value, destination: dest.value, nfc_destination: "", notes: notes.value, active: active };
       var p = isNew
         ? api("/api/clients", "POST", Object.assign({ slug: slugify(slug.value || name.value) }, body))
         : api("/api/clients?code=" + encodeURIComponent(d.slug), "PUT", body);
       p.then(function (res) {
-        toast(isNew ? "Cliente creado" : isBlank ? "Tarjeta asignada" : "Cambios guardados");
+        if (isBlank || isNew) celebrate();
+        toast(isNew ? "Cliente creado" : isBlank ? "¡Tarjeta asignada!" : "Cambios guardados");
         var code = isNew ? res.slug : d.slug;
         return loadClients().then(function () {
           var fresh = (state.clients || []).find(function (x) { return x.slug === code; });
@@ -301,58 +454,67 @@
         });
       }).catch(function (e) {
         if (e.status === 401) return boot();
-        err.replaceChildren(errorBox(e.message));
+        err.replaceChildren(); append(err, errorBox(e.message));
         saveBtn.disabled = false;
-        saveBtn.textContent = isNew ? "Crear cliente" : "Guardar cambios";
+        saveBtn.firstChild.textContent = saveLabel;
       });
     });
 
-    var del = !isNew ? h("button", { class: "crm-danger", type: "button", text: "Borrar " + (isBlank ? "tarjeta" : "cliente"), onclick: function () {
+    var del = !isNew ? h("button", { class: "danger-link", type: "button", text: "Borrar " + (isBlank ? "tarjeta" : "cliente"), onclick: function () {
       if (!window.confirm("¿Borrar " + (d.name || "esta tarjeta") + "? Su QR y su tarjeta NFC dejarán de llevar a su enlace.")) return;
       api("/api/clients?code=" + encodeURIComponent(d.slug), "DELETE").then(function () {
         toast("Borrado");
         return loadClients().then(renderDashboard);
-      }).catch(function (e) { err.replaceChildren(errorBox(e.message)); });
+      }).catch(function (e) { err.replaceChildren(); append(err, errorBox(e.message)); });
     } }) : null;
 
-    var title = isNew ? "Nuevo cliente" : isBlank ? "Asignar tarjeta " + d.slug.toUpperCase() : d.name;
-    root.replaceChildren(
-      topbar(h("button", { class: "crm-iconbtn", text: "← Volver", onclick: function () { renderDashboard(); window.scrollTo(0, 0); } }), title),
+    var title = isNew ? "Nuevo cliente" : isBlank ? "Asignar " + d.slug.toUpperCase() : d.name;
+    mount(h("div", null,
+      topbar(backBtn(function () { renderDashboard(); window.scrollTo(0, 0); }), title),
       h("div", { class: "crm-wrap" },
+        isBlank ? h("section", { class: "hello" },
+          h("span", { class: "eyebrow" }, h("span", { class: "dot" }), "Venta in situ"),
+          h("h1", null, "Asigna esta ", h("span", { class: "grad-text", text: "tarjeta" })),
+          h("p", { text: "Pon el nombre del negocio y su enlace de reseñas. En cuanto guardes, el QR y el NFC llevarán ahí." })) : null,
         stats,
-        field("Nombre del negocio", name, null, "name"),
-        codeField,
-        field("Destino (a dónde lleva)", dest, "Normalmente, el enlace para dejar reseña en Google. En el Perfil de Empresa del negocio: Pedir reseñas → copiar enlace.", "dest"),
-        h("div", { class: "crm-box" },
-          h("h3", { text: "¿Solo tienes el Place ID de Google?" }),
-          h("span", { class: "crm-hint" }, "Búscalo en el ",
-            h("a", { href: "https://developers.google.com/maps/documentation/places/web-service/place-id", target: "_blank", rel: "noreferrer", text: "buscador de Place ID" }),
-            " y pégalo aquí para montar el enlace de reseñas."),
-          h("div", { class: "crm-inline" }, placeId, h("button", { class: "crm-ghost", type: "button", text: "Usar", onclick: function () {
-            if (placeId.value.trim()) dest.value = "https://search.google.com/local/writereview?placeid=" + encodeURIComponent(placeId.value.trim());
-          } }))),
-        h("div", { class: "crm-toggle" }, h("div", null, h("strong", { text: "Enlace activo" }), h("div", { class: "crm-hint", text: "Si lo pausas, el QR y la tarjeta llevan a la web de Apolo." })), activeSwitch),
-        field("Notas", notes, null, "notes"),
+        h("section", { class: "panel", style: { "--i": 0 } },
+          h("h3", null, h("span", { class: "n", text: "1" }), "Negocio"),
+          field("Nombre del negocio", name, null, "name"),
+          codeField),
+        h("section", { class: "panel", style: { "--i": 1 } },
+          h("h3", null, h("span", { class: "n", text: "2" }), "Destino de las reseñas"),
+          field("A dónde lleva el QR y el NFC", dest, "En el Perfil de Empresa del negocio en Google: Pedir reseñas → copiar enlace.", "dest"),
+          h("div", { class: "inline" }, placeId, h("button", { class: "btn btn-ghost", type: "button", text: "Usar", onclick: function () {
+            if (!placeId.value.trim()) return;
+            dest.value = "https://search.google.com/local/writereview?placeid=" + encodeURIComponent(placeId.value.trim());
+            toast("Enlace de reseñas listo");
+          } })),
+          h("p", { class: "hint", style: { margin: "8px 0 0" } }, "¿Solo tienes el Place ID? Búscalo en el ",
+            h("a", { href: "https://developers.google.com/maps/documentation/places/web-service/place-id", target: "_blank", rel: "noreferrer", text: "buscador de Place ID" }), ".")),
+        h("section", { class: "panel", style: { "--i": 2 } },
+          h("div", { class: "toggle" },
+            h("div", null, h("strong", { text: "Enlace activo" }), h("div", { class: "hint", text: "Si lo pausas, el QR y la tarjeta llevan a la web de Apolo." })),
+            activeSwitch),
+          field("Notas", notes, null, "notes")),
         err,
-        !isNew ? shareLinks(d.slug, d.name) : h("p", { class: "crm-hint", style: "margin-top:18px", text: "Al guardar tendrás el QR para descargar y el botón para grabar la tarjeta NFC." }),
+        !isNew ? shareLinks(d.slug, d.name) : h("p", { class: "hint", style: { margin: "16px 4px" }, text: "Al crear el cliente tendrás su QR para descargar y el botón para grabar la tarjeta NFC." }),
         del),
-      h("div", { class: "crm-savebar" }, h("div", { class: "crm-wrap", style: "padding:0" }, saveBtn)));
+      h("div", { class: "savebar" }, h("div", { class: "crm-wrap", style: { padding: 0 } }, saveBtn))));
     window.scrollTo(0, 0);
-    if (isBlank || isNew) setTimeout(function () { name.focus(); }, 50);
+    if (isBlank || isNew) setTimeout(function () { name.focus(); }, 350);
   }
 
   function shareLinks(code, name) {
     var link = BASE + "/r/" + code;
     var img = qrDataUrl(link, 1024);
-    var nfcMsg = h("p", { class: "crm-hint", style: "margin-top:10px" });
+    var nfcMsg = h("div", { class: "nfc-msg" });
     var canNfc = "NDEFReader" in window;
 
     function copyBtn(text) {
-      var b = h("button", { class: "crm-ghost", type: "button", text: "Copiar" });
+      var b = h("button", { class: "btn btn-ghost", type: "button" }, icon("copy"), "Copiar");
       b.addEventListener("click", function () {
         (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
-          b.textContent = "Copiado";
-          setTimeout(function () { b.textContent = "Copiar"; }, 1500);
+          toast("Enlace copiado");
         }).catch(function () { window.prompt("Copia el enlace:", text); });
       });
       return b;
@@ -361,67 +523,65 @@
     function writeNfc() {
       try {
         var writer = new window.NDEFReader();
-        nfcMsg.textContent = "Acerca la tarjeta a la parte de atrás del móvil…";
+        nfcMsg.replaceChildren(h("span", { class: "nfc-wave" }), "Acerca la tarjeta a la parte de atrás del móvil…");
         writer.write({ records: [{ recordType: "url", data: link }] })
-          .then(function () { nfcMsg.textContent = "Tarjeta grabada. Pruébala acercándola al móvil."; })
+          .then(function () { nfcMsg.textContent = "Tarjeta grabada. Pruébala acercándola al móvil."; celebrate(); })
           .catch(function (e) { nfcMsg.textContent = "No se pudo grabar: " + e.message; });
       } catch (e) { nfcMsg.textContent = "No se pudo grabar: " + e.message; }
     }
 
-    return h("div", { class: "crm-box" },
-      h("h3", { text: "Enlace de la tarjeta (QR y NFC)" }),
-      h("span", { class: "crm-hint", text: "El QR y el chip NFC llevan este mismo enlace, que no cambia nunca. Lo que cambias es el destino de arriba." }),
-      h("div", { class: "crm-links" },
-        h("div", { class: "crm-link" },
-          h("div", { class: "crm-qr" }, h("img", { src: img, alt: "QR de " + (name || code) })),
-          h("div", { class: "crm-link-url", text: link }),
-          h("div", { class: "crm-actions" },
-            canNfc ? h("button", { class: "crm-ghost", type: "button", text: "Grabar tarjeta NFC", onclick: writeNfc }) : null,
-            copyBtn(link),
-            h("a", { class: "crm-ghost", href: img, download: "qr-" + code + ".png", text: "Descargar QR" }),
-            h("a", { class: "crm-ghost", href: link, target: "_blank", rel: "noreferrer", text: "Probar" })),
-          nfcMsg,
-          !canNfc ? h("p", { class: "crm-hint", style: "margin-top:10px", text: "Para grabar la tarjeta desde aquí, abre el panel en Chrome de Android. En iPhone, copia el enlace y grábalo con la app NFC Tools (Escribir → Añadir registro → URL)." }) : null,
-          h("p", { class: "crm-hint", style: "margin-top:10px", text: "Para el QR generativo (artístico), usa este mismo enlace como contenido del QR, con corrección de errores alta." }))));
+    return h("section", { class: "panel share", style: { "--i": 3 } },
+      h("h3", { style: { "justify-content": "center" } }, icon("qr"), "Enlace de la tarjeta"),
+      h("p", { class: "hint", style: { margin: 0 }, text: "El QR y el chip NFC llevan este mismo enlace. Imprime y graba una vez; luego solo cambias el destino." }),
+      h("div", { class: "qr-frame" }, h("img", { src: img, alt: "QR de " + (name || code) })),
+      h("div", { class: "link-url", text: link.replace(/^https?:\/\//, "") }),
+      h("div", { class: "actions" },
+        canNfc ? h("button", { class: "btn btn-primary", type: "button", onclick: writeNfc }, icon("nfc"), "Grabar NFC") : null,
+        copyBtn(link),
+        h("a", { class: "btn btn-ghost", href: img, download: "qr-" + code + ".png" }, icon("down"), "QR"),
+        h("a", { class: "btn btn-ghost", href: link, target: "_blank", rel: "noreferrer" }, icon("ext"), "Probar")),
+      nfcMsg,
+      !canNfc ? h("p", { class: "hint", style: { "margin-top": "12px" }, text: "Para grabar el chip desde aquí, abre el panel en Chrome de Android. En iPhone, copia el enlace y grábalo con la app NFC Tools (Escribir → Añadir registro → URL)." }) : null,
+      h("p", { class: "hint", style: { "margin-top": "6px" }, text: "Para el QR generativo (artístico), usa este mismo enlace con corrección de errores alta." }));
   }
 
   // ---------- hoja de impresión ----------
   function openPrint(codes) {
-    root.className = "crm crm-print-host";
-    var grid = h("div", { class: "crm-print" }, codes.map(function (code) {
-      return h("figure", null, h("img", { src: qrDataUrl(BASE + "/r/" + code, 600), alt: "QR " + code }), h("figcaption", { text: code.toUpperCase() }));
-    }));
-    root.replaceChildren(
-      h("div", { class: "crm-noprint" },
-        topbar(h("button", { class: "crm-iconbtn", text: "← Volver", onclick: renderDashboard }), codes.length + " QR para imprimir",
-          h("button", { class: "crm-iconbtn", text: "Imprimir", onclick: function () { window.print(); } })),
-        h("div", { class: "crm-wrap" }, h("p", { class: "crm-sub", style: "margin-top:14px", text: "Imprime o guarda como PDF. Cada QR lleva su código debajo. En el chip NFC de esa tarjeta se graba el mismo enlace (abre la tarjeta en la lista y pulsa Grabar tarjeta NFC)." }))),
-      grid);
+    mount(h("div", null,
+      topbar(backBtn(renderDashboard), codes.length + " QR",
+        h("button", { class: "chip-btn", onclick: function () { window.print(); } }, icon("print"), "Imprimir")),
+      h("div", { class: "crm-wrap" }, h("p", { class: "intro", style: { "margin-top": "16px" }, text: "Imprime o guarda como PDF. Cada QR lleva su código debajo; en el chip NFC de esa tarjeta se graba el mismo enlace." })),
+      h("div", { class: "print-grid" }, codes.map(function (code, i) {
+        return h("figure", { style: { "--i": Math.min(i, 30) } }, h("img", { src: qrDataUrl(BASE + "/r/" + code, 600), alt: "QR " + code }), h("figcaption", { text: code.toUpperCase() }));
+      }))));
     window.scrollTo(0, 0);
   }
 
   // ---------- ajustes ----------
   function openSettings() {
-    root.className = "crm";
     var cur = h("input", { id: "cur", type: "password", autocomplete: "current-password" });
     var nxt = h("input", { id: "new", type: "password", autocomplete: "new-password" });
     var err = h("div");
     var form = h("form", { class: "crm-wrap" },
-      h("h1", { text: "Cambiar contraseña" }),
-      field("Contraseña actual", cur, null, "cur"),
-      field("Contraseña nueva", nxt, "Mínimo 8 caracteres.", "new"),
-      err,
-      h("button", { class: "crm-save", style: "margin-top:18px", text: "Guardar contraseña" }),
-      h("button", { class: "crm-danger", type: "button", text: "Cerrar sesión", onclick: function () {
+      h("section", { class: "hello" },
+        h("span", { class: "eyebrow" }, h("span", { class: "dot" }), "Tu cuenta"),
+        h("h1", null, "Ajustes de ", h("span", { class: "grad-text", text: state.admin ? state.admin.username : "" }))),
+      h("section", { class: "panel" },
+        h("h3", { text: "Cambiar contraseña" }),
+        field("Contraseña actual", cur, null, "cur"),
+        field("Contraseña nueva", nxt, "Mínimo 8 caracteres.", "new"),
+        err,
+        h("button", { class: "btn btn-primary btn-lg", style: { "margin-top": "18px" } }, "Guardar contraseña")),
+      h("button", { class: "danger-link", type: "button", onclick: function () {
         api("/api/auth", "POST", { action: "logout" }).catch(function () {}).then(boot);
-      } }));
+      } }, "Cerrar sesión"));
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       api("/api/auth", "POST", { action: "password", current: cur.value, next: nxt.value })
         .then(function () { toast("Contraseña cambiada"); renderDashboard(); })
-        .catch(function (e2) { err.replaceChildren(errorBox(e2.message)); });
+        .catch(function (e2) { err.replaceChildren(); append(err, errorBox(e2.message)); });
     });
-    root.replaceChildren(topbar(h("button", { class: "crm-iconbtn", text: "← Volver", onclick: renderDashboard }), "Ajustes"), form);
+    mount(h("div", null, topbar(backBtn(renderDashboard), "Ajustes"), form));
   }
 
   boot();
