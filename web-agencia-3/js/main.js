@@ -67,6 +67,7 @@
       <nav class="mobile-menu" id="mobileMenu" aria-label="Menú móvil">
         ${links.map(([t, h]) => `<a href="${h}">${t}</a>`).join("")}
         <a href="${home}#contacto" class="btn btn-primary btn-lg">Solicitar auditoría gratis →</a>
+        <a href="/crm/" class="crm-access" rel="nofollow" style="margin-top:auto;font-family:var(--font-body,inherit);font-size:.72rem;font-weight:400;opacity:.35;padding:4px 0">Para empleados</a>
       </nav>`;
   }
 
