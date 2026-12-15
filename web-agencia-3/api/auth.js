@@ -8,6 +8,7 @@ const {
   sameOrigin,
   readBody,
   currentAdmin,
+  findAccount,
   tooManyAttempts,
   recordFail,
   startSession,
@@ -47,8 +48,8 @@ module.exports = async (req, res) => {
 
     if (body.action === "login") {
       if (await tooManyAttempts(req)) return send(res, 429, { error: "Demasiados intentos. Espera 15 minutos." });
-      const [u, hash, salt] = await redis("HMGET", "admin", "username", "hash", "salt");
-      const ok = u && u === username && safeEqual(hashPassword(password, salt), hash);
+      const acc = await findAccount(username);
+      const ok = acc && safeEqual(hashPassword(password, acc.salt), acc.hash);
       if (!ok) {
         await recordFail(req);
         return send(res, 401, { error: "Usuario o contraseña incorrectos." });
@@ -63,15 +64,16 @@ module.exports = async (req, res) => {
     }
 
     if (body.action === "password") {
-      if (!(await currentAdmin(req))) return send(res, 401, { error: "Sesión caducada. Vuelve a entrar." });
-      const [hash, salt] = await redis("HMGET", "admin", "hash", "salt");
-      if (!safeEqual(hashPassword(String(body.current || ""), salt), hash)) {
+      const me = await currentAdmin(req);
+      if (!me) return send(res, 401, { error: "Sesión caducada. Vuelve a entrar." });
+      const acc = await findAccount(me.username);
+      if (!acc || !safeEqual(hashPassword(String(body.current || ""), acc.salt), acc.hash)) {
         return send(res, 401, { error: "La contraseña actual no es correcta." });
       }
       const next = String(body.next || "");
       if (next.length < 8) return send(res, 400, { error: "La contraseña nueva necesita al menos 8 caracteres." });
       const newSalt = crypto.randomBytes(16).toString("hex");
-      await redis("HSET", "admin", "hash", hashPassword(next, newSalt), "salt", newSalt);
+      await redis("HSET", acc.key, "hash", hashPassword(next, newSalt), "salt", newSalt);
       return send(res, 200, { ok: true });
     }
 

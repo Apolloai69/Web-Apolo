@@ -581,7 +581,56 @@
         .then(function () { toast("Contraseña cambiada"); renderDashboard(); })
         .catch(function (e2) { err.replaceChildren(); append(err, errorBox(e2.message)); });
     });
-    mount(h("div", null, topbar(backBtn(renderDashboard), "Ajustes"), form));
+    var page = h("div", null, topbar(backBtn(renderDashboard), "Ajustes"), form);
+    if (state.admin && state.admin.owner) {
+      // Va fuera del formulario de contraseña (no se pueden anidar formularios).
+      var team = h("section", { class: "panel team" }, h("h3", { text: "Equipo" }), h("p", { class: "hint", text: "Cargando…" }));
+      var logout = form.querySelector(".danger-link");
+      page.appendChild(h("div", { class: "crm-wrap" }, team, logout));
+      renderTeam(team);
+    }
+    mount(page);
+  }
+
+  // ---------- equipo (solo el dueño) ----------
+  function renderTeam(box) {
+    api("/api/users").then(function (d) {
+      var users = d.users || [];
+      var nu = h("input", { id: "nu", autocapitalize: "none", autocomplete: "off", placeholder: "p. ej. laura" });
+      var np = h("input", { id: "np", type: "text", autocomplete: "off", placeholder: "mínimo 8 caracteres" });
+      var err = h("div");
+      var add = h("form", { class: "team-add" },
+        field("Usuario nuevo", nu, null, "nu"),
+        field("Contraseña provisional", np, "Pásasela a la persona; luego puede cambiarla en sus Ajustes.", "np"),
+        err,
+        h("button", { class: "btn btn-primary btn-lg", style: { "margin-top": "18px" } }, "Dar acceso"));
+      add.addEventListener("submit", function (e) {
+        e.preventDefault();
+        api("/api/users", "POST", { username: nu.value, password: np.value })
+          .then(function (r) { toast("Acceso creado para " + r.username); renderTeam(box); })
+          .catch(function (e2) { err.replaceChildren(); append(err, errorBox(e2.message)); });
+      });
+      box.replaceChildren();
+      append(box, [
+        h("h3", { text: "Equipo" }),
+        h("p", { class: "hint", text: users.length
+          ? "Estas personas pueden entrar al panel con su propio usuario y ver todas las tarjetas."
+          : "Todavía no hay nadie más. Crea un usuario para cada persona que deba entrar al panel." }),
+        h("ul", { class: "team-list" }, users.map(function (u) {
+          return h("li", null,
+            h("span", { class: "avatar", text: u.username[0] }),
+            h("span", { class: "team-name", text: u.username }),
+            h("button", { class: "team-del", type: "button", onclick: function () {
+              if (!window.confirm("¿Quitar el acceso a " + u.username + "? Su sesión se cerrará.")) return;
+              api("/api/users?username=" + encodeURIComponent(u.username), "DELETE")
+                .then(function () { toast("Acceso quitado a " + u.username); renderTeam(box); })
+                .catch(function (e2) { toast(e2.message); });
+            } }, "Quitar"));
+        })),
+        add]);
+    }).catch(function (e) {
+      box.replaceChildren(); append(box, [h("h3", { text: "Equipo" }), errorBox(e.message)]);
+    });
   }
 
   boot();
