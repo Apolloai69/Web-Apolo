@@ -102,11 +102,32 @@ async function readBody(req) {
   return {};
 }
 
+// El dueño del panel vive en el hash "admin"; el resto del equipo en "user:<nombre>"
+// (lista en el set "users"). Una sesión solo vale mientras su usuario exista.
 async function currentAdmin(req) {
   const token = readCookie(req, COOKIE);
   if (!token) return null;
   const username = await redis("GET", `session:${sha256(token)}`);
-  return username ? { username } : null;
+  if (!username) return null;
+  const [owner, isUser] = await pipeline([["HGET", "admin", "username"], ["EXISTS", `user:${username}`]]);
+  if (owner === username) return { username, owner: true };
+  if (isUser) return { username, owner: false };
+  await redis("DEL", `session:${sha256(token)}`);
+  return null;
+}
+
+// Devuelve { key, hash, salt } de la cuenta con ese nombre (dueño o equipo).
+async function findAccount(username) {
+  if (!username) return null;
+  const [u, hash, salt] = await redis("HMGET", "admin", "username", "hash", "salt");
+  if (u && u === username) return { key: "admin", hash, salt };
+  const [uh, us] = await redis("HMGET", `user:${username}`, "hash", "salt");
+  if (uh && us) return { key: `user:${username}`, hash: uh, salt: us };
+  return null;
+}
+
+function validUsername(username) {
+  return /^[a-z0-9._-]{3,30}$/.test(username);
 }
 
 async function requireAdmin(req, res) {
@@ -171,6 +192,8 @@ module.exports = {
   sameOrigin,
   readBody,
   currentAdmin,
+  findAccount,
+  validUsername,
   requireAdmin,
   tooManyAttempts,
   recordFail,
