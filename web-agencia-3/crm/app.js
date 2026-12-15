@@ -419,7 +419,13 @@
     var dest = h("input", { id: "dest", type: "url", inputmode: "url", autocapitalize: "none", placeholder: "https://g.page/r/…/review", value: d.destination });
     var notes = h("textarea", { id: "notes", placeholder: "Contacto, plan contratado, fecha de entrega de la tarjeta…" });
     notes.value = d.notes || "";
-    var placeId = h("input", { placeholder: "Pega el Place ID (ChIJ…)", autocapitalize: "none", "aria-label": "Place ID" });
+    var finder = reviewFinder(function (r) {
+      dest.value = r.review_url;
+      if (!name.value.trim() && r.name) {
+        name.value = r.name;
+        if (isNew && !slugTouched) slug.value = slugify(r.name);
+      }
+    }, function () { return name.value; });
     var err = h("div");
 
     var activeSwitch = h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(active), "aria-label": "Enlace activo" });
@@ -483,14 +489,8 @@
           codeField),
         h("section", { class: "panel", style: { "--i": 1 } },
           h("h3", null, h("span", { class: "n", text: "2" }), "Destino de las reseñas"),
-          field("A dónde lleva el QR y el NFC", dest, "En el Perfil de Empresa del negocio en Google: Pedir reseñas → copiar enlace.", "dest"),
-          h("div", { class: "inline" }, placeId, h("button", { class: "btn btn-ghost", type: "button", text: "Usar", onclick: function () {
-            if (!placeId.value.trim()) return;
-            dest.value = "https://search.google.com/local/writereview?placeid=" + encodeURIComponent(placeId.value.trim());
-            toast("Enlace de reseñas listo");
-          } })),
-          h("p", { class: "hint", style: { margin: "8px 0 0" } }, "¿Solo tienes el Place ID? Búscalo en el ",
-            h("a", { href: "https://developers.google.com/maps/documentation/places/web-service/place-id", target: "_blank", rel: "noreferrer", text: "buscador de Place ID" }), ".")),
+          finder,
+          field("Enlace de reseñas (el que abre el QR y el NFC)", dest, "Se rellena solo al elegir el negocio. También puedes pegarlo a mano.", "dest")),
         h("section", { class: "panel", style: { "--i": 2 } },
           h("div", { class: "toggle" },
             h("div", null, h("strong", { text: "Enlace activo" }), h("div", { class: "hint", text: "Si lo pausas, el QR y la tarjeta llevan a la web de Apolo." })),
@@ -502,6 +502,55 @@
       h("div", { class: "savebar" }, h("div", { class: "crm-wrap", style: { padding: 0 } }, saveBtn))));
     window.scrollTo(0, 0);
     if (isBlank || isNew) setTimeout(function () { name.focus(); }, 350);
+  }
+
+  // Busca el negocio (nombre exacto, enlace de Google Maps o Place ID) y saca su enlace de reseña.
+  function reviewFinder(onPick, currentName) {
+    var q = h("input", { type: "search", placeholder: "Nombre exacto del negocio o enlace de Maps", autocapitalize: "none", autocomplete: "off", enterkeyhint: "search", "aria-label": "Buscar negocio en Google Maps" });
+    var btn = h("button", { class: "btn btn-primary", type: "button" }, icon("search"), "Buscar");
+    var out = h("div", { class: "finder-out", "aria-live": "polite" });
+
+    function pick(r, card) {
+      onPick(r);
+      out.querySelectorAll(".finder-item").forEach(function (x) { x.classList.toggle("picked", x === card); });
+      toast("Enlace de reseñas listo");
+    }
+
+    function run() {
+      var text = q.value.trim() || String(currentName() || "").trim();
+      if (!text) { q.focus(); return; }
+      if (!q.value.trim()) q.value = text;
+      btn.disabled = true;
+      out.replaceChildren(h("p", { class: "hint", text: "Buscando en Google Maps…" }));
+      api("/api/review-link", "POST", { q: text }).then(function (d) {
+        out.replaceChildren();
+        var items = d.results.map(function (r) {
+          var card = h("div", { class: "finder-item" },
+            h("div", { class: "fi-text" },
+              h("strong", { text: r.name || "Negocio encontrado" }),
+              r.address ? h("span", { text: r.address }) : null),
+            h("div", { class: "fi-actions" },
+              h("a", { class: "chip-btn", href: r.review_url, target: "_blank", rel: "noreferrer", "aria-label": "Probar enlace" }, icon("ext"), "Probar"),
+              h("button", { class: "btn btn-primary", type: "button", text: "Usar" })));
+          card.querySelector("button").addEventListener("click", function () { pick(r, card); });
+          return card;
+        });
+        append(out, items);
+        if (d.results.length === 1) pick(d.results[0], items[0]);
+        else append(out, h("p", { class: "hint", text: "Hay varios con ese nombre: elige el bueno por la dirección." }));
+      }).catch(function (e) {
+        if (e.status === 401) return boot();
+        out.replaceChildren(errorBox(e.message));
+      }).then(function () { btn.disabled = false; });
+    }
+
+    btn.addEventListener("click", run);
+    q.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); run(); } });
+    return h("div", { class: "finder" },
+      h("label", { class: "finder-label", text: "Buscar el negocio en Google Maps" }),
+      h("div", { class: "inline" }, q, btn),
+      h("p", { class: "hint", style: { margin: "8px 0 0" }, text: "Escribe el nombre exacto (se busca en Madrid) o pega el enlace de Maps, también los cortos maps.app.goo.gl." }),
+      out);
   }
 
   function shareLinks(code, name) {
