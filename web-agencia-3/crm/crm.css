@@ -296,6 +296,17 @@ a { color: inherit; text-decoration: none; }
 .switch[aria-checked="true"]::after { transform: translateX(22px); }
 
 .mini-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.stats-panel { margin-top: 16px; }
+.stats-panel h3 .ic { color: var(--pink); }
+.mini-stats.big b { font-size: 2rem; }
+.chart-head { display: flex; justify-content: space-between; align-items: baseline; margin: 20px 2px 8px; font-size: .85rem; }
+.chart-head span { color: var(--text-dim); font-weight: 600; font-size: .78rem; }
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 90px; padding: 8px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+.bar { flex: 1; height: var(--h); border-radius: 4px 4px 2px 2px; background: var(--grad); transform-origin: bottom; animation: grow .7s var(--ease) both; }
+.bar.zero { background: rgba(196, 181, 253, .14); }
+@keyframes grow { from { transform: scaleY(0); } }
+.split { display: flex; gap: 16px; flex-wrap: wrap; margin: 12px 2px 0; font-size: .8rem; color: var(--text-muted); }
+.split b { color: var(--text); }
 
 /* ---------- Enlace / QR ---------- */
 .share { text-align: center; }

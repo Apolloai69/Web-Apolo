@@ -36,6 +36,21 @@ function cidFromText(text) {
   return null;
 }
 
+// El Place ID (ChIJ…) también se puede montar con los dos números hex de "0x…:0x…"
+// de la URL de Maps: base64url de 0x0a 0x12 0x09 + id1 (8 bytes LE) + 0x11 + CID (8 bytes LE).
+function placeIdFromFtid(text) {
+  const m = decodeSafe(String(text || "")).match(/0x([0-9a-f]{1,16}):0x([0-9a-f]{1,16})/i);
+  if (!m) return null;
+  const b = Buffer.alloc(20);
+  b[0] = 0x0a;
+  b[1] = 0x12;
+  b[2] = 0x09;
+  b.writeBigUInt64LE(BigInt("0x" + m[1]), 3);
+  b[11] = 0x11;
+  b.writeBigUInt64LE(BigInt("0x" + m[2]), 12);
+  return b.toString("base64url");
+}
+
 function placeIdFromText(text) {
   const m = decodeSafe(String(text || "")).match(/(?:place_id[:=]|placeid=|^)(ChIJ[A-Za-z0-9_-]{10,})/);
   return m ? m[1] : null;
@@ -163,7 +178,7 @@ async function resolve(q) {
     const full = await expandUrl(url.toString());
     const name = nameFromMapsUrl(full) || "";
     const cid = cidFromText(full);
-    if (cid) return { results: [{ name, address: "", place_id: "", maps_url: full, review_url: cidToReviewLink(cid) }] };
+    if (cid) return { results: [{ name, address: "", place_id: placeIdFromFtid(full) || placeIdFromText(full) || "", maps_url: full, review_url: cidToReviewLink(cid) }] };
     const pid = placeIdFromText(full);
     if (pid && API_KEY) return { results: await detailsById(pid) };
     if (pid) return { results: [{ name, address: "", place_id: pid, maps_url: full, review_url: `https://search.google.com/local/writereview?placeid=${pid}` }] };
@@ -196,4 +211,5 @@ module.exports = async (req, res) => {
 module.exports.cidToReviewLink = cidToReviewLink;
 module.exports.cidFromText = cidFromText;
 module.exports.placeIdFromText = placeIdFromText;
+module.exports.placeIdFromFtid = placeIdFromFtid;
 module.exports.nameFromMapsUrl = nameFromMapsUrl;
