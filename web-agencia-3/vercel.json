@@ -1,7 +1,32 @@
 {
-  "rewrites": [{ "source": "/r/:code", "destination": "/api/go?code=:code" }],
-  "redirects": [{ "source": "/crm", "destination": "/crm/", "permanent": false }],
+  "rewrites": [
+    {
+      "source": "/r/:code",
+      "destination": "/api/go?code=:code"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/crm",
+      "destination": "/crm/",
+      "permanent": false
+    }
+  ],
   "headers": [
-    { "source": "/crm/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
+    {
+      "source": "/crm/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/stats?cron=1",
+      "schedule": "0 7 * * *"
+    }
   ]
 }

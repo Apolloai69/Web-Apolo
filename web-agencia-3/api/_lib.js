@@ -175,6 +175,11 @@ function normalizeUrl(value) {
   }
 }
 
+// Fecha AAAA-MM-DD en hora de Madrid.
+function madridDay(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+
 function randomCode(len = 6) {
   const bytes = crypto.randomBytes(len);
   return [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join("");
@@ -201,6 +206,7 @@ module.exports = {
   normalizeCode,
   normalizeUrl,
   randomCode,
+  madridDay,
   SETUP_CODE_SHA256,
   FALLBACK_URL,
   COOKIE,

@@ -11,6 +11,7 @@ const {
   normalizeUrl,
   randomCode,
 } = require("./_lib");
+const { placeIdFromDestination, refreshReviews } = require("./_reviews");
 
 function clean(input, partial) {
   const out = {};
@@ -25,6 +26,15 @@ function clean(input, partial) {
       if (url === null) return { error: "Hay un enlace que no es válido. Revisa que empiece por https://" };
       out[key] = url;
     }
+  }
+  if (input.place_id !== undefined) {
+    const pid = String(input.place_id || "").trim();
+    if (pid && !/^ChIJ[A-Za-z0-9_-]{10,}$/.test(pid)) return { error: "El Place ID no es válido (empieza por ChIJ…)." };
+    out.place_id = pid;
+  }
+  if (!out.place_id && out.destination) {
+    const pid = placeIdFromDestination(out.destination);
+    if (pid) out.place_id = pid;
   }
   if (input.notes !== undefined) out.notes = String(input.notes).slice(0, 2000);
   if (input.active !== undefined) out.active = input.active ? "1" : "0";
@@ -57,7 +67,15 @@ async function list() {
         scans_qr: qr,
         scans_nfc: nfc,
         scans_total: qr + nfc + link,
+        scans_ios: Number(o.scans_ios || 0),
+        scans_android: Number(o.scans_android || 0),
         last_scan: o.last_scan || null,
+        place_id: o.place_id || "",
+        reviews_count: o.reviews_count !== undefined ? Number(o.reviews_count) : null,
+        reviews_rating: o.reviews_rating !== undefined ? Number(o.reviews_rating) : null,
+        reviews_base: o.reviews_base !== undefined ? Number(o.reviews_base) : null,
+        reviews_base_at: o.reviews_base_at || null,
+        reviews_checked_at: o.reviews_checked_at || null,
       };
     })
     .filter(Boolean)
@@ -97,6 +115,7 @@ module.exports = async (req, res) => {
       const added = await redis("SADD", "codes", code);
       if (!added) return send(res, 409, { error: `Ya hay un cliente con el enlace "${code}". Elige otro.` });
       await redis("HSET", `client:${code}`, ...flat({ active: "1", ...v.data, created_at: now, updated_at: now }));
+      if (v.data.place_id) await refreshReviews(code, v.data.place_id).catch((e) => console.error(e));
       return send(res, 201, { slug: code });
     }
 
@@ -106,12 +125,21 @@ module.exports = async (req, res) => {
     if (req.method === "PUT") {
       const v = clean(body, true);
       if (v.error) return send(res, 400, { error: v.error });
+      const oldPid = await redis("HGET", `client:${code}`, "place_id");
       await redis("HSET", `client:${code}`, ...flat({ ...v.data, updated_at: now }));
+      if (v.data.place_id !== undefined && v.data.place_id !== (oldPid || "")) {
+        // Otro negocio: se empieza a contar de cero.
+        await pipeline([
+          ["HDEL", `client:${code}`, "reviews_count", "reviews_rating", "reviews_base", "reviews_base_rating", "reviews_base_at", "reviews_checked_at"],
+          ["DEL", `reviews:${code}`],
+        ]);
+        if (v.data.place_id) await refreshReviews(code, v.data.place_id).catch((e) => console.error(e));
+      }
       return send(res, 200, { ok: true });
     }
 
     if (req.method === "DELETE") {
-      await pipeline([["SREM", "codes", code], ["DEL", `client:${code}`]]);
+      await pipeline([["SREM", "codes", code], ["DEL", `client:${code}`], ["DEL", `scans:${code}`], ["DEL", `reviews:${code}`]]);
       return send(res, 200, { ok: true });
     }
 
