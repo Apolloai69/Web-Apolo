@@ -413,3 +413,33 @@ a { color: inherit; text-decoration: none; }
 .team-del { border: 1px solid rgba(251, 113, 133, .35); background: transparent; color: var(--danger); border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: .8rem; }
 .team-del:hover { background: rgba(251, 113, 133, .08); }
 .team-add { margin-top: 6px; }
+
+/* ---------- Gráficas ---------- */
+.overview { margin-top: 16px; }
+.chart { position: relative; margin-top: 4px; }
+.chart .chart-head { margin-top: 18px; }
+.chart-box { position: relative; }
+.chart-svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.chart-svg .grid { stroke: rgba(196, 181, 253, .12); stroke-width: 1; }
+.chart-svg .axis { fill: var(--text-dim); font-size: 9px; font-weight: 600; }
+.chart-svg .area { fill: rgba(139, 92, 246, .12); }
+.chart-svg .cross { stroke: rgba(245, 243, 255, .35); stroke-width: 1; opacity: 0; }
+.chart-svg .dot { fill: #fff; stroke: var(--magenta); stroke-width: 2; opacity: 0; }
+.chart.hover .cross, .chart.hover .dot { opacity: 1; }
+.chart-tip {
+  position: absolute; top: -6px; transform: translate(-50%, -100%); pointer-events: none; white-space: nowrap;
+  padding: 4px 9px; border-radius: 8px; font-size: .74rem; font-weight: 700; color: var(--text);
+  background: var(--purple-900); border: 1px solid var(--border-strong); opacity: 0; transition: opacity .15s;
+}
+.chart.hover .chart-tip { opacity: 1; }
+.chart-empty { margin: 0 2px; }
+.starbars { display: grid; gap: 6px; }
+.starbar { display: grid; grid-template-columns: 30px 1fr 28px; align-items: center; gap: 8px; font-size: .8rem; }
+.starbar .lbl { color: var(--text-muted); font-weight: 700; }
+.starbar .track { height: 8px; border-radius: 999px; background: rgba(196, 181, 253, .12); overflow: hidden; }
+.starbar .fill { display: block; height: 100%; border-radius: 999px; background: var(--grad); }
+.starbar b { text-align: right; }
+.rank { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rank li { display: grid; grid-template-columns: 1fr auto 58px; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); font-size: .85rem; }
+.rank .rn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank .rr { color: var(--text-muted); text-align: right; }

@@ -132,6 +132,7 @@ module.exports = async (req, res) => {
         await pipeline([
           ["HDEL", `client:${code}`, "reviews_count", "reviews_rating", "reviews_base", "reviews_base_rating", "reviews_base_at", "reviews_checked_at"],
           ["DEL", `reviews:${code}`],
+          ["DEL", `newrev:${code}`],
         ]);
         if (v.data.place_id) await refreshReviews(code, v.data.place_id).catch((e) => console.error(e));
       }
@@ -139,7 +140,7 @@ module.exports = async (req, res) => {
     }
 
     if (req.method === "DELETE") {
-      await pipeline([["SREM", "codes", code], ["DEL", `client:${code}`], ["DEL", `scans:${code}`], ["DEL", `reviews:${code}`]]);
+      await pipeline([["SREM", "codes", code], ["DEL", `client:${code}`], ["DEL", `scans:${code}`], ["DEL", `reviews:${code}`], ["DEL", `newrev:${code}`]]);
       return send(res, 200, { ok: true });
     }
 

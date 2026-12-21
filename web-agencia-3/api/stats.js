@@ -39,6 +39,83 @@ async function runCron(res) {
   return send(res, 200, { ok: true, updated: done });
 }
 
+// Serie diaria desde el día de alta hasta hoy: los días sin foto repiten la anterior.
+function dailySeries(historyHash, base, baseAt) {
+  const snaps = Object.entries(hashToObject(historyHash) || {})
+    .map(([day, v]) => {
+      const [count, rating] = String(v).split("|");
+      return { day, count: Number(count), rating: Number(rating) };
+    })
+    .sort((a, b) => a.day.localeCompare(b.day));
+  if (!snaps.length) return [];
+  const start = baseAt ? madridDay(new Date(baseAt)) : snaps[0].day;
+  const today = madridDay();
+  const out = [];
+  let i = 0;
+  let last = base !== null ? { count: base, rating: snaps[0].rating } : null;
+  for (let t = Date.parse(start + "T12:00:00Z"); ; t += 86400000) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    if (day > today || out.length > 730) break;
+    while (i < snaps.length && snaps[i].day <= day) last = snaps[i++];
+    if (!last) continue;
+    const prev = out.length ? out[out.length - 1].count : base !== null ? base : last.count;
+    out.push({ day, count: last.count, rating: last.rating, generated: base !== null ? Math.max(0, last.count - base) : 0, new: Math.max(0, last.count - prev) });
+  }
+  return out;
+}
+
+function parseNewReviews(hash) {
+  return Object.values(hashToObject(hash) || {})
+    .map((v) => {
+      const [stars, time] = String(v).split("|");
+      return { stars: Number(stars), time };
+    })
+    .sort((a, b) => b.time.localeCompare(a.time));
+}
+
+function starsBreakdown(list) {
+  const out = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  list.forEach((r) => { if (out[r.stars] !== undefined) out[r.stars]++; });
+  return out;
+}
+
+// Todos los clientes juntos, día a día.
+async function overview(res) {
+  const codes = (await redis("SMEMBERS", "codes")) || [];
+  const rows = await pipeline(codes.flatMap((c) => [
+    ["HMGET", `client:${c}`, "name", "reviews_base", "reviews_base_at", "reviews_count", "reviews_rating"],
+    ["HGETALL", `reviews:${c}`],
+    ["HGETALL", `newrev:${c}`],
+  ]));
+  const byDay = {};
+  const clients = [];
+  let newReviews = [];
+  for (let k = 0; k < codes.length; k++) {
+    const [name, base, baseAt, count, rating] = rows[k * 3] || [];
+    if (!baseAt) continue;
+    const series = dailySeries(rows[k * 3 + 1], base === null ? null : Number(base), baseAt);
+    series.forEach((p) => {
+      const d = byDay[p.day] || (byDay[p.day] = { day: p.day, generated: 0, new: 0, ratingSum: 0, n: 0, reviews: 0 });
+      d.generated += p.generated;
+      d.new += p.new;
+      d.reviews += p.count;
+      d.ratingSum += p.rating;
+      d.n++;
+    });
+    newReviews = newReviews.concat(parseNewReviews(rows[k * 3 + 2]));
+    clients.push({ slug: codes[k], name: name || codes[k], count: Number(count || 0), rating: Number(rating || 0), generated: Math.max(0, Number(count || 0) - Number(base || 0)) });
+  }
+  const days = Object.values(byDay)
+    .sort((a, b) => a.day.localeCompare(b.day))
+    .map((d) => ({ day: d.day, generated: d.generated, new: d.new, reviews: d.reviews, rating: d.n ? Math.round((d.ratingSum / d.n) * 100) / 100 : null, clients: d.n }));
+  return send(res, 200, {
+    hasKey: !!API_KEY,
+    days,
+    clients: clients.sort((a, b) => b.generated - a.generated),
+    new_reviews: { count: newReviews.length, stars: starsBreakdown(newReviews), avg: newReviews.length ? Math.round((newReviews.reduce((s, r) => s + r.stars, 0) / newReviews.length) * 100) / 100 : null },
+  });
+}
+
 module.exports = async (req, res) => {
   try {
     if (req.method !== "GET") return send(res, 405, { error: "Método no permitido" });
@@ -47,6 +124,7 @@ module.exports = async (req, res) => {
       return runCron(res);
     }
     if (!(await requireAdmin(req, res))) return;
+    if (req.query.all) return overview(res);
     const code = normalizeCode(req.query.code);
     let c = hashToObject(await redis("HGETALL", `client:${code}`));
     if (!c) return send(res, 404, { error: "No existe esa tarjeta." });
@@ -62,21 +140,16 @@ module.exports = async (req, res) => {
     }
 
     const days = lastDays(DAYS);
-    const [scanVals, history] = await pipeline([
+    const [scanVals, history, newrev] = await pipeline([
       ["HMGET", `scans:${code}`, ...days],
       ["HGETALL", `reviews:${code}`],
+      ["HGETALL", `newrev:${code}`],
     ]);
-    const hist = Object.entries(hashToObject(history) || {})
-      .map(([day, v]) => {
-        const [count, rating] = String(v).split("|");
-        return { day, count: Number(count), rating: Number(rating) };
-      })
-      .sort((a, b) => a.day.localeCompare(b.day))
-      .slice(-120);
-
     const num = (v) => (v === undefined || v === null || v === "" ? null : Number(v));
     const count = num(c.reviews_count);
     const base = num(c.reviews_base);
+    const hist = dailySeries(history, base, c.reviews_base_at);
+    const fresh = parseNewReviews(newrev);
     return send(res, 200, {
       scans: {
         total: Number(c.scans_qr || 0) + Number(c.scans_nfc || 0) + Number(c.scans_link || 0),
@@ -96,6 +169,7 @@ module.exports = async (req, res) => {
         checked_at: c.reviews_checked_at || null,
         generated: count !== null && base !== null ? Math.max(0, count - base) : null,
         history: hist,
+        new_reviews: { list: fresh.slice(0, 50), stars: starsBreakdown(fresh), count: fresh.length },
         error: reviewError,
       },
     });

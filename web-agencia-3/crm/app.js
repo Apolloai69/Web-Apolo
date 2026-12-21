@@ -346,7 +346,7 @@
           h("span", { class: "eyebrow" }, h("span", { class: "dot" }), "Reseñas Google · NFC · QR"),
           h("h1", null, greeting() + ", ", h("span", { class: "grad-text", text: username || "Apolo" })),
           h("p", { text: "Tu centro de control para las tarjetas de reseñas de tus clientes." })),
-        stats, tabs, intro,
+        stats, state.tab === "clientes" && clients.length ? overviewPanel() : null, tabs, intro,
         h("div", { class: "search" }, icon("search"), search),
         errorBox(state.error),
         listWrap),
@@ -513,6 +513,140 @@
     if (isBlank || isNew) setTimeout(function () { name.focus(); }, 350);
   }
 
+  // ---------- gráficas (SVG, una serie por gráfica, con tooltip) ----------
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs) {
+    var el = document.createElementNS(SVGNS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    return el;
+  }
+  function shortDay(day) {
+    var p = day.split("-");
+    return Number(p[2]) + " " + ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"][Number(p[1]) - 1];
+  }
+  var gradN = 0;
+
+  // points: [{ day, v }]. kind: "line" o "bar".
+  function chart(title, points, opts) {
+    opts = opts || {};
+    var fmt = opts.format || function (v) { return String(v); };
+    var unit = opts.unit || "";
+    var wrap = h("div", { class: "chart" });
+    var last = points.length ? points[points.length - 1].v : null;
+    append(wrap, h("div", { class: "chart-head" }, h("strong", { text: title }), last !== null ? h("span", { text: fmt(last) + unit }) : null));
+    if (points.length < 2) {
+      append(wrap, h("p", { class: "hint chart-empty", text: points.length ? "Con un solo día de datos aún no hay gráfica. Mañana aparecerá la evolución." : "Aún no hay datos." }));
+      return wrap;
+    }
+    var W = 320, H = 120, pl = 30, pr = 8, pt = 10, pb = 20;
+    var vals = points.map(function (p) { return p.v; });
+    var lo = opts.min !== undefined ? opts.min : Math.min.apply(null, vals);
+    var hi = Math.max.apply(null, vals);
+    if (opts.kind === "bar") lo = 0;
+    if (hi === lo) { hi = lo + (opts.step || 1); if (opts.kind !== "bar" && opts.min === undefined) lo = Math.max(0, lo - (opts.step || 1)); }
+    var x = function (i) { return pl + (points.length === 1 ? 0 : (i / (points.length - 1)) * (W - pl - pr)); };
+    var y = function (v) { return pt + (1 - (v - lo) / (hi - lo)) * (H - pt - pb); };
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, class: "chart-svg", role: "img", "aria-label": title + ": de " + fmt(vals[0]) + " a " + fmt(last) + unit });
+    var id = "cg" + (++gradN);
+    var defs = svgEl("defs");
+    var lg = svgEl("linearGradient", { id: id, x1: "0", x2: "1", y1: "0", y2: "0" });
+    lg.appendChild(svgEl("stop", { offset: "0", "stop-color": "#8b5cf6" }));
+    lg.appendChild(svgEl("stop", { offset: "1", "stop-color": "#e879f9" }));
+    defs.appendChild(lg);
+    svg.appendChild(defs);
+    [lo, hi].forEach(function (v) {
+      svg.appendChild(svgEl("line", { x1: pl, x2: W - pr, y1: y(v), y2: y(v), class: "grid" }));
+      var t = svgEl("text", { x: pl - 6, y: y(v) + 3, "text-anchor": "end", class: "axis" });
+      t.textContent = fmt(v);
+      svg.appendChild(t);
+    });
+    [0, points.length - 1].forEach(function (i, k) {
+      var t = svgEl("text", { x: x(i), y: H - 5, "text-anchor": k ? "end" : "start", class: "axis" });
+      t.textContent = shortDay(points[i].day);
+      svg.appendChild(t);
+    });
+    var bw = Math.max(2, (W - pl - pr) / points.length - 2);
+    if (opts.kind === "bar") {
+      points.forEach(function (p, i) {
+        var top = y(p.v), bh = Math.max(p.v ? 2 : 1, y(0) - top);
+        svg.appendChild(svgEl("rect", { x: x(i) - bw / 2, y: y(0) - bh, width: bw, height: bh, rx: Math.min(3, bw / 2), fill: p.v ? "url(#" + id + ")" : "rgba(196,181,253,.18)" }));
+      });
+    } else {
+      var d = points.map(function (p, i) { return (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p.v).toFixed(1); }).join(" ");
+      svg.appendChild(svgEl("path", { d: d + " L" + x(points.length - 1) + " " + (H - pb) + " L" + pl + " " + (H - pb) + " Z", class: "area" }));
+      svg.appendChild(svgEl("path", { d: d, fill: "none", stroke: "url(#" + id + ")", "stroke-width": "2", "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    }
+    var cross = svgEl("line", { y1: pt, y2: H - pb, class: "cross" });
+    var dot = svgEl("circle", { r: 4, class: "dot" });
+    svg.appendChild(cross);
+    svg.appendChild(dot);
+    var tip = h("div", { class: "chart-tip" });
+    function show(e) {
+      var r = svg.getBoundingClientRect();
+      var px = ((e.clientX - r.left) / r.width) * W;
+      var i = Math.round(((px - pl) / (W - pl - pr)) * (points.length - 1));
+      i = Math.max(0, Math.min(points.length - 1, i));
+      var p = points[i];
+      cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i));
+      dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(p.v));
+      tip.textContent = shortDay(p.day) + " · " + fmt(p.v) + unit;
+      tip.style.left = ((x(i) / W) * 100) + "%";
+      wrap.classList.add("hover");
+    }
+    svg.addEventListener("pointermove", show);
+    svg.addEventListener("pointerdown", show);
+    svg.addEventListener("pointerleave", function () { wrap.classList.remove("hover"); });
+    append(wrap, h("div", { class: "chart-box" }, svg, tip));
+    return wrap;
+  }
+
+  function fmtInt(v) { return String(Math.round(v)); }
+  function fmtStars(v) { return v === null || v === undefined ? "–" : Number(v).toFixed(v % 1 ? 2 : 1).replace(/0$/, "").replace(".", ","); }
+
+  // Reparto de estrellas de las reseñas nuevas que Google deja ver.
+  function starsBlock(stars, count, note) {
+    var max = Math.max(1, stars[1], stars[2], stars[3], stars[4], stars[5]);
+    return h("div", { class: "chart" },
+      h("div", { class: "chart-head" }, h("strong", { text: "Valoración de las reseñas nuevas" }), h("span", { text: count + (count === 1 ? " vista" : " vistas") })),
+      count ? h("div", { class: "starbars" }, [5, 4, 3, 2, 1].map(function (n) {
+        return h("div", { class: "starbar" },
+          h("span", { class: "lbl", text: n + "★" }),
+          h("span", { class: "track" }, h("span", { class: "fill", style: { width: ((stars[n] / max) * 100) + "%" } })),
+          h("b", { text: String(stars[n]) }));
+      })) : null,
+      h("p", { class: "hint", style: { margin: "8px 2px 0" }, text: note }));
+  }
+
+  var STARS_NOTE = "Google solo enseña 5 reseñas por negocio (las que él elige), así que aquí salen las estrellas de las reseñas nuevas que han aparecido entre esas 5. La nota media sí es la de todas.";
+
+  function overviewPanel() {
+    var box = h("section", { class: "panel stats-panel overview", style: { "--i": 1 } }, h("h3", null, icon("star"), "Reseñas de todos los clientes"), h("p", { class: "hint", text: "Cargando…" }));
+    api("/api/stats?all=1").then(function (d) {
+      box.replaceChildren(h("h3", null, icon("star"), "Reseñas de todos los clientes"));
+      if (!d.days.length) {
+        append(box, h("p", { class: "hint", text: d.hasKey
+          ? "Aún no hay datos. Se empiezan a guardar al asignar una tarjeta con su Place ID (y cada día a las 8:00)."
+          : "Para seguir las reseñas falta la clave de Google (GOOGLE_MAPS_API_KEY en Vercel)." }));
+        return;
+      }
+      var days = d.days;
+      append(box, [
+        chart("Reseñas generadas (acumulado)", days.map(function (p) { return { day: p.day, v: p.generated }; }), { format: fmtInt }),
+        chart("Reseñas nuevas por día", days.map(function (p) { return { day: p.day, v: p.new }; }), { kind: "bar", format: fmtInt }),
+        chart("Nota media de los clientes", days.map(function (p) { return { day: p.day, v: p.rating }; }), { format: fmtStars, unit: " ★", step: 0.1 }),
+        starsBlock(d.new_reviews.stars, d.new_reviews.count, STARS_NOTE),
+        d.clients.length ? h("div", { class: "chart" },
+          h("div", { class: "chart-head" }, h("strong", { text: "Por cliente" }), h("span", { text: "generadas · nota" })),
+          h("ul", { class: "rank" }, d.clients.map(function (c) {
+            return h("li", null, h("span", { class: "rn", text: c.name }), h("b", { text: "+" + c.generated }), h("span", { class: "rr", text: "★ " + fmtRating(c.rating) }));
+          }))) : null]);
+    }).catch(function (e) {
+      if (e.status === 401) return boot();
+      box.replaceChildren(h("h3", null, icon("star"), "Reseñas de todos los clientes"), errorBox(e.message));
+    });
+    return box;
+  }
+
   // ---------- estadísticas de una tarjeta ----------
   function fmtRating(r) { return r ? r.toFixed(1).replace(".", ",") : "–"; }
   function fmtDate(iso) {
@@ -549,7 +683,11 @@
             (Math.abs(dRating) >= 0.05 ? ", nota " + fmtRating(r.base_rating) + " → " + fmtRating(r.rating) : "") +
             (sc.total && r.generated ? ". Aprox. " + Math.round((r.generated / sc.total) * 100) + "% de las visitas acaban en reseña." : ".") +
             " Cuenta todas las reseñas nuevas del negocio, no solo las de la tarjeta." }),
-          r.error ? errorBox("No se pudo actualizar ahora: " + r.error) : null);
+          r.error ? errorBox("No se pudo actualizar ahora: " + r.error) : null,
+          chart("Número de reseñas", r.history.map(function (p) { return { day: p.day, v: p.count }; }), { format: fmtInt }),
+          chart("Reseñas nuevas por día", r.history.map(function (p) { return { day: p.day, v: p.new }; }), { kind: "bar", format: fmtInt }),
+          chart("Nota media en Google", r.history.map(function (p) { return { day: p.day, v: p.rating }; }), { format: fmtStars, unit: " ★", step: 0.1 }),
+          starsBlock(r.new_reviews.stars, r.new_reviews.count, STARS_NOTE));
       }
 
       var bars = h("div", { class: "bars", role: "img", "aria-label": last30 + " visitas en los últimos 30 días" },
