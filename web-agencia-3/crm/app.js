@@ -619,6 +619,35 @@
 
   var STARS_NOTE = "Google solo enseña 5 reseñas por negocio (las que él elige), así que aquí salen las estrellas de las reseñas nuevas que han aparecido entre esas 5. La nota media sí es la de todas.";
 
+  // Apuntar a mano nº de reseñas y nota (lo que se ve en la ficha de Google Maps).
+  function manualForm(c, r) {
+    var cnt = h("input", { type: "number", inputmode: "numeric", min: "0", placeholder: r.count !== null ? String(r.count) : "Ej. 343", "aria-label": "Número de reseñas" });
+    var rat = h("input", { type: "text", inputmode: "decimal", placeholder: r.rating ? fmtRating(r.rating) : "Ej. 4,9", "aria-label": "Nota media" });
+    var btn = h("button", { class: "btn btn-primary", type: "button", text: "Guardar" });
+    var err = h("div");
+    btn.addEventListener("click", function () {
+      btn.disabled = true;
+      api("/api/stats?code=" + encodeURIComponent(c.slug), "POST", { count: cnt.value, rating: rat.value }).then(function () {
+        toast("Reseñas apuntadas");
+        return loadClients().then(function () {
+          var fresh = (state.clients || []).find(function (x) { return x.slug === c.slug; });
+          if (fresh) openEditor(fresh);
+        });
+      }).catch(function (e) {
+        if (e.status === 401) return boot();
+        btn.disabled = false;
+        err.replaceChildren(); append(err, errorBox(e.message));
+      });
+    });
+    return h("details", { class: "manual", open: r.count === null && !r.hasKey ? "" : null },
+      h("summary", { text: "Apuntar reseñas a mano" }),
+      h("div", { class: "manual-row" },
+        h("label", null, h("span", { text: "Reseñas" }), cnt),
+        h("label", null, h("span", { text: "Nota" }), rat),
+        btn),
+      err);
+  }
+
   function overviewPanel() {
     var box = h("section", { class: "panel stats-panel overview", style: { "--i": 1 } }, h("h3", null, icon("star"), "Reseñas de todos los clientes"), h("p", { class: "hint", text: "Cargando…" }));
     api("/api/stats?all=1").then(function (d) {
@@ -626,7 +655,7 @@
       if (!d.days.length) {
         append(box, h("p", { class: "hint", text: d.hasKey
           ? "Aún no hay datos. Se empiezan a guardar al asignar una tarjeta con su Place ID (y cada día a las 8:00)."
-          : "Para seguir las reseñas falta la clave de Google (GOOGLE_MAPS_API_KEY en Vercel)." }));
+          : "Aún no hay datos. Apunta las reseñas de cada cliente en su ficha (Estadísticas → Apuntar reseñas) o conecta SerpApi (SERPAPI_KEY en Vercel) para que se guarden solas." }));
         return;
       }
       var days = d.days;
@@ -666,12 +695,18 @@
       var pct = function (n) { return known ? Math.round((n / known) * 100) + "%" : "–"; };
 
       var reviewBlock;
-      if (!r.place_id) {
-        reviewBlock = h("p", { class: "hint", text: "Para contar las reseñas, busca el negocio en el apartado 2 (se rellena el Place ID) y guarda." });
-      } else if (!r.hasKey) {
-        reviewBlock = h("p", { class: "hint", text: "Para contar las reseñas falta la clave de Google (GOOGLE_MAPS_API_KEY en Vercel). Las visitas ya se cuentan." });
+      var src = r.source || {};
+      var srcNote = src.provider === "serpapi"
+        ? "Se actualiza solo con SerpApi (plan gratis: " + src.used + " de " + src.monthly + " consultas usadas este mes)."
+        : src.provider === "google" ? "Se actualiza solo cada día con Google." : "Sin actualización automática: apunta las reseñas a mano cuando quieras.";
+      if (r.count === null && (!r.hasKey || !r.place_id)) {
+        reviewBlock = h("div", null,
+          h("p", { class: "hint", text: !r.hasKey
+            ? "Apunta cuántas reseñas y qué nota tiene hoy en Google. Ese día cuenta como el inicio; cada vez que lo apuntes se añade un punto a las gráficas."
+            : "Para que se actualice solo, busca el negocio en el apartado 2 (se rellena el Place ID) y guarda. También puedes apuntarlo a mano." }),
+          manualForm(c, r));
       } else if (r.count === null) {
-        reviewBlock = errorBox(r.error ? "Google: " + r.error : "Aún no hay datos de reseñas.");
+        reviewBlock = h("div", null, errorBox(r.error ? r.error : "Aún no hay datos de reseñas."), manualForm(c, r));
       } else {
         var dRating = r.base_rating ? r.rating - r.base_rating : 0;
         reviewBlock = h("div", null,
@@ -687,7 +722,9 @@
           chart("Número de reseñas", r.history.map(function (p) { return { day: p.day, v: p.count }; }), { format: fmtInt }),
           chart("Reseñas nuevas por día", r.history.map(function (p) { return { day: p.day, v: p.new }; }), { kind: "bar", format: fmtInt }),
           chart("Nota media en Google", r.history.map(function (p) { return { day: p.day, v: p.rating }; }), { format: fmtStars, unit: " ★", step: 0.1 }),
-          starsBlock(r.new_reviews.stars, r.new_reviews.count, STARS_NOTE));
+          src.provider === "google" ? starsBlock(r.new_reviews.stars, r.new_reviews.count, STARS_NOTE) : null,
+          h("p", { class: "hint", style: { margin: "12px 2px 0" }, text: srcNote }),
+          manualForm(c, r));
       }
 
       var bars = h("div", { class: "bars", role: "img", "aria-label": last30 + " visitas en los últimos 30 días" },

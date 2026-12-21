@@ -1,8 +1,8 @@
 // Estadísticas de una tarjeta: visitas por día, tipo de móvil y reseñas de Google.
 //   GET /api/stats?code=juncal  → panel (requiere sesión)
 //   GET /api/stats?cron=1       → tarea diaria de Vercel: guarda la foto de reseñas de cada negocio
-const { redis, pipeline, hashToObject, send, requireAdmin, normalizeCode, madridDay } = require("./_lib");
-const { API_KEY, refreshReviews } = require("./_reviews");
+const { redis, pipeline, hashToObject, send, sameOrigin, readBody, requireAdmin, normalizeCode, madridDay } = require("./_lib");
+const { API_KEY, PROVIDER, SERPAPI_MONTHLY, serpapiUsed, intervalDays, refreshReviews } = require("./_reviews");
 
 const DAYS = 30;
 const STALE_MS = 6 * 3600 * 1000;
@@ -21,14 +21,18 @@ function cronAllowed(req) {
 }
 
 async function runCron(res) {
-  if (!API_KEY) return send(res, 200, { ok: true, skipped: "sin GOOGLE_MAPS_API_KEY" });
+  if (!API_KEY) return send(res, 200, { ok: true, skipped: "sin SERPAPI_KEY ni GOOGLE_MAPS_API_KEY" });
   const codes = (await redis("SMEMBERS", "codes")) || [];
   const rows = await pipeline(codes.map((c) => ["HMGET", `client:${c}`, "place_id", "reviews_checked_at", "active"]));
+  const tracked = rows.filter((r) => r && r[0] && r[2] !== "0").length;
+  const every = intervalDays(tracked);
+  // Los que llevan más tiempo sin consultar, primero.
+  const order = codes.map((c, i) => i).sort((a, b) => String((rows[a] || [])[1] || "").localeCompare(String((rows[b] || [])[1] || "")));
   let done = 0;
-  for (let i = 0; i < codes.length; i++) {
+  for (const i of order) {
     const [pid, checked, active] = rows[i] || [];
     if (!pid || active === "0") continue;
-    if (checked && Date.now() - Date.parse(checked) < 20 * 3600 * 1000) continue;
+    if (checked && Date.now() - Date.parse(checked) < (every * 24 - 4) * 3600 * 1000) continue;
     try {
       await refreshReviews(codes[i], pid);
       done++;
@@ -36,7 +40,7 @@ async function runCron(res) {
       console.error(codes[i], e.message);
     }
   }
-  return send(res, 200, { ok: true, updated: done });
+  return send(res, 200, { ok: true, updated: done, every_days: every });
 }
 
 // Serie diaria desde el día de alta hasta hoy: los días sin foto repiten la anterior.
@@ -110,14 +114,35 @@ async function overview(res) {
     .map((d) => ({ day: d.day, generated: d.generated, new: d.new, reviews: d.reviews, rating: d.n ? Math.round((d.ratingSum / d.n) * 100) / 100 : null, clients: d.n }));
   return send(res, 200, {
     hasKey: !!API_KEY,
+    source: await sourceInfo(),
     days,
     clients: clients.sort((a, b) => b.generated - a.generated),
     new_reviews: { count: newReviews.length, stars: starsBreakdown(newReviews), avg: newReviews.length ? Math.round((newReviews.reduce((s, r) => s + r.stars, 0) / newReviews.length) * 100) / 100 : null },
   });
 }
 
+// Apuntar a mano el número de reseñas y la nota (sin SerpApi ni Google Cloud).
+async function manualEntry(req, res) {
+  if (!sameOrigin(req)) return send(res, 403, { error: "Origen no permitido" });
+  if (!(await requireAdmin(req, res))) return;
+  const code = normalizeCode(req.query.code);
+  if (!(await redis("SISMEMBER", "codes", code))) return send(res, 404, { error: "No existe esa tarjeta." });
+  const body = await readBody(req);
+  const count = Math.floor(Number(body.count));
+  const rating = Number(String(body.rating || "").replace(",", "."));
+  if (!(count >= 0) || !(rating >= 1 && rating <= 5)) return send(res, 400, { error: "Pon el número de reseñas y una nota entre 1 y 5." });
+  await refreshReviews(code, null, { count, rating: Math.round(rating * 10) / 10, reviews: [] });
+  return send(res, 200, { ok: true });
+}
+
+async function sourceInfo() {
+  if (PROVIDER !== "serpapi") return { provider: PROVIDER || "manual" };
+  return { provider: PROVIDER, used: await serpapiUsed(), monthly: SERPAPI_MONTHLY };
+}
+
 module.exports = async (req, res) => {
   try {
+    if (req.method === "POST") return manualEntry(req, res);
     if (req.method !== "GET") return send(res, 405, { error: "Método no permitido" });
     if (req.query.cron) {
       if (!cronAllowed(req)) return send(res, 401, { error: "No autorizado" });
@@ -130,7 +155,8 @@ module.exports = async (req, res) => {
     if (!c) return send(res, 404, { error: "No existe esa tarjeta." });
 
     let reviewError = null;
-    if (c.place_id && API_KEY && (!c.reviews_checked_at || Date.now() - Date.parse(c.reviews_checked_at) > STALE_MS)) {
+    const stale = !c.reviews_checked_at || (PROVIDER === "google" && Date.now() - Date.parse(c.reviews_checked_at) > STALE_MS);
+    if (c.place_id && API_KEY && stale) {
       try {
         await refreshReviews(code, c.place_id);
         c = hashToObject(await redis("HGETALL", `client:${code}`));
@@ -160,6 +186,7 @@ module.exports = async (req, res) => {
       },
       reviews: {
         hasKey: !!API_KEY,
+        source: await sourceInfo(),
         place_id: c.place_id || "",
         count,
         rating: num(c.reviews_rating),
