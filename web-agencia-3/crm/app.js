@@ -292,6 +292,7 @@
     var free = all.filter(isFree);
     var clients = all.filter(function (c) { return !isFree(c); });
     var visits = all.reduce(function (s, c) { return s + (c.scans_total || 0); }, 0);
+    var generated = all.reduce(function (s, c) { return s + generatedOf(c); }, 0);
     var q = state.query.trim().toLowerCase();
     var pool = state.tab === "libres" ? free : clients;
     var list = q ? pool.filter(function (c) { return (c.name + " " + c.slug + " " + c.destination).toLowerCase().indexOf(q) >= 0; }) : pool;
@@ -309,8 +310,8 @@
     var statEls = [h("b", { text: "0" }), h("b", { text: "0" }), h("b", { text: "0" })];
     var stats = h("div", { class: "stats" },
       h("div", { class: "stat", style: { "--i": 0 } }, statEls[0], h("span", { text: "clientes activos" })),
-      h("div", { class: "stat", style: { "--i": 1 } }, statEls[1], h("span", { text: "tarjetas libres" })),
-      h("div", { class: "stat", style: { "--i": 2 } }, statEls[2], h("span", { text: "visitas totales" })));
+      h("div", { class: "stat", style: { "--i": 1 } }, statEls[1], h("span", { text: "visitas totales" })),
+      h("div", { class: "stat", style: { "--i": 2 } }, statEls[2], h("span", { text: "reseñas generadas" })));
 
     var tabs = h("div", { class: "tabs", role: "tablist", "data-tab": state.tab },
       h("span", { class: "ind", "aria-hidden": "true" }),
@@ -345,15 +346,15 @@
           h("span", { class: "eyebrow" }, h("span", { class: "dot" }), "Reseñas Google · NFC · QR"),
           h("h1", null, greeting() + ", ", h("span", { class: "grad-text", text: username || "Apolo" })),
           h("p", { text: "Tu centro de control para las tarjetas de reseñas de tus clientes." })),
-        stats, tabs, intro,
+        stats, state.tab === "clientes" && clients.length ? overviewPanel() : null, tabs, intro,
         h("div", { class: "search" }, icon("search"), search),
         errorBox(state.error),
         listWrap),
       h("button", { class: "btn btn-primary fab", onclick: function () { openEditor(null); } }, icon("plus"), "Nuevo cliente")));
     renderList();
     countUp(statEls[0], clients.filter(function (c) { return c.active && c.destination; }).length);
-    countUp(statEls[1], free.length);
-    countUp(statEls[2], visits);
+    countUp(statEls[1], visits);
+    countUp(statEls[2], generated);
   }
 
   function switchTab(t) {
@@ -383,7 +384,14 @@
       h("span", { class: "dest" }, "/r/" + c.slug + "  →  ", h("b", { text: c.destination ? hostOf(c.destination) : "web de Apolo" })),
       free ? null : h("span", { class: "meta" },
         h("span", null, icon("eye"), c.scans_total + (c.scans_total === 1 ? " visita" : " visitas")),
-        h("span", null, icon("star"), timeAgo(c.last_scan))));
+        c.reviews_base !== null && c.reviews_base !== undefined
+          ? h("span", null, icon("star"), "+" + generatedOf(c) + (generatedOf(c) === 1 ? " reseña" : " reseñas"))
+          : h("span", null, icon("star"), timeAgo(c.last_scan))));
+  }
+
+  function generatedOf(c) {
+    if (c.reviews_count === null || c.reviews_count === undefined || c.reviews_base === null || c.reviews_base === undefined) return 0;
+    return Math.max(0, c.reviews_count - c.reviews_base);
   }
 
   function createCards() {
@@ -417,10 +425,12 @@
     name.addEventListener("input", function () { if (isNew && !slugTouched) slug.value = slugify(name.value); });
     slug.addEventListener("input", function () { slugTouched = true; });
     var dest = h("input", { id: "dest", type: "url", inputmode: "url", autocapitalize: "none", placeholder: "https://g.page/r/…/review", value: d.destination });
+    var placeId = h("input", { id: "pid", value: d.place_id || "", placeholder: "ChIJ…", autocapitalize: "none", autocomplete: "off", spellcheck: "false" });
     var notes = h("textarea", { id: "notes", placeholder: "Contacto, plan contratado, fecha de entrega de la tarjeta…" });
     notes.value = d.notes || "";
     var finder = reviewFinder(function (r) {
       dest.value = r.review_url;
+      if (r.place_id) placeId.value = r.place_id;
       if (!name.value.trim() && r.name) {
         name.value = r.name;
         if (isNew && !slugTouched) slug.value = slugify(r.name);
@@ -431,9 +441,7 @@
     var activeSwitch = h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(active), "aria-label": "Enlace activo" });
     activeSwitch.addEventListener("click", function () { active = !active; activeSwitch.setAttribute("aria-checked", String(active)); });
 
-    var stats = c && !isBlank ? h("div", { class: "mini-stats" },
-      h("div", { class: "stat", style: { "--i": 0 } }, h("b", { text: String(c.scans_total) }), h("span", { text: "visitas (QR + NFC)" })),
-      h("div", { class: "stat", style: { "--i": 1 } }, h("b", { style: { "font-size": "1.05rem", "padding": "6px 0" }, text: timeAgo(c.last_scan) }), h("span", { text: "última visita" }))) : null;
+    var stats = c && !isBlank ? statsPanel(c) : null;
 
     var codeField = isNew
       ? field("Enlace fijo (el que va en el QR y la tarjeta)", h("div", { class: "prefix" }, h("span", { text: "/r/" }), slug), "Se crea una vez y no cambia nunca.", "slug")
@@ -446,7 +454,7 @@
     saveBtn.addEventListener("click", function () {
       saveBtn.disabled = true;
       saveBtn.firstChild.textContent = "Guardando…";
-      var body = { name: name.value, destination: dest.value, nfc_destination: "", notes: notes.value, active: active };
+      var body = { name: name.value, destination: dest.value, nfc_destination: "", place_id: placeId.value.trim(), notes: notes.value, active: active };
       var p = isNew
         ? api("/api/clients", "POST", Object.assign({ slug: slugify(slug.value || name.value) }, body))
         : api("/api/clients?code=" + encodeURIComponent(d.slug), "PUT", body);
@@ -490,7 +498,8 @@
         h("section", { class: "panel", style: { "--i": 1 } },
           h("h3", null, h("span", { class: "n", text: "2" }), "Destino de las reseñas"),
           finder,
-          field("Enlace de reseñas (el que abre el QR y el NFC)", dest, "Se rellena solo al elegir el negocio. También puedes pegarlo a mano.", "dest")),
+          field("Enlace de reseñas (el que abre el QR y el NFC)", dest, "Se rellena solo al elegir el negocio. También puedes pegarlo a mano.", "dest"),
+          field("Place ID de Google (para las estadísticas de reseñas)", placeId, "Se rellena solo al buscar el negocio. Sirve para contar cuántas reseñas tiene y cuántas se han generado desde que tiene la tarjeta.", "pid")),
         h("section", { class: "panel", style: { "--i": 2 } },
           h("div", { class: "toggle" },
             h("div", null, h("strong", { text: "Enlace activo" }), h("div", { class: "hint", text: "Si lo pausas, el QR y la tarjeta llevan a la web de Apolo." })),
@@ -502,6 +511,245 @@
       h("div", { class: "savebar" }, h("div", { class: "crm-wrap", style: { padding: 0 } }, saveBtn))));
     window.scrollTo(0, 0);
     if (isBlank || isNew) setTimeout(function () { name.focus(); }, 350);
+  }
+
+  // ---------- gráficas (SVG, una serie por gráfica, con tooltip) ----------
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs) {
+    var el = document.createElementNS(SVGNS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    return el;
+  }
+  function shortDay(day) {
+    var p = day.split("-");
+    return Number(p[2]) + " " + ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"][Number(p[1]) - 1];
+  }
+  var gradN = 0;
+
+  // points: [{ day, v }]. kind: "line" o "bar".
+  function chart(title, points, opts) {
+    opts = opts || {};
+    var fmt = opts.format || function (v) { return String(v); };
+    var unit = opts.unit || "";
+    var wrap = h("div", { class: "chart" });
+    var last = points.length ? points[points.length - 1].v : null;
+    append(wrap, h("div", { class: "chart-head" }, h("strong", { text: title }), last !== null ? h("span", { text: fmt(last) + unit }) : null));
+    if (points.length < 2) {
+      append(wrap, h("p", { class: "hint chart-empty", text: points.length ? "Con un solo día de datos aún no hay gráfica. Mañana aparecerá la evolución." : "Aún no hay datos." }));
+      return wrap;
+    }
+    var W = 320, H = 120, pl = 30, pr = 8, pt = 10, pb = 20;
+    var vals = points.map(function (p) { return p.v; });
+    var lo = opts.min !== undefined ? opts.min : Math.min.apply(null, vals);
+    var hi = Math.max.apply(null, vals);
+    if (opts.kind === "bar") lo = 0;
+    if (hi === lo) { hi = lo + (opts.step || 1); if (opts.kind !== "bar" && opts.min === undefined) lo = Math.max(0, lo - (opts.step || 1)); }
+    var x = function (i) { return pl + (points.length === 1 ? 0 : (i / (points.length - 1)) * (W - pl - pr)); };
+    var y = function (v) { return pt + (1 - (v - lo) / (hi - lo)) * (H - pt - pb); };
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, class: "chart-svg", role: "img", "aria-label": title + ": de " + fmt(vals[0]) + " a " + fmt(last) + unit });
+    var id = "cg" + (++gradN);
+    var defs = svgEl("defs");
+    var lg = svgEl("linearGradient", { id: id, x1: "0", x2: "1", y1: "0", y2: "0" });
+    lg.appendChild(svgEl("stop", { offset: "0", "stop-color": "#8b5cf6" }));
+    lg.appendChild(svgEl("stop", { offset: "1", "stop-color": "#e879f9" }));
+    defs.appendChild(lg);
+    svg.appendChild(defs);
+    [lo, hi].forEach(function (v) {
+      svg.appendChild(svgEl("line", { x1: pl, x2: W - pr, y1: y(v), y2: y(v), class: "grid" }));
+      var t = svgEl("text", { x: pl - 6, y: y(v) + 3, "text-anchor": "end", class: "axis" });
+      t.textContent = fmt(v);
+      svg.appendChild(t);
+    });
+    [0, points.length - 1].forEach(function (i, k) {
+      var t = svgEl("text", { x: x(i), y: H - 5, "text-anchor": k ? "end" : "start", class: "axis" });
+      t.textContent = shortDay(points[i].day);
+      svg.appendChild(t);
+    });
+    var bw = Math.max(2, (W - pl - pr) / points.length - 2);
+    if (opts.kind === "bar") {
+      points.forEach(function (p, i) {
+        var top = y(p.v), bh = Math.max(p.v ? 2 : 1, y(0) - top);
+        svg.appendChild(svgEl("rect", { x: x(i) - bw / 2, y: y(0) - bh, width: bw, height: bh, rx: Math.min(3, bw / 2), fill: p.v ? "url(#" + id + ")" : "rgba(196,181,253,.18)" }));
+      });
+    } else {
+      var d = points.map(function (p, i) { return (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p.v).toFixed(1); }).join(" ");
+      svg.appendChild(svgEl("path", { d: d + " L" + x(points.length - 1) + " " + (H - pb) + " L" + pl + " " + (H - pb) + " Z", class: "area" }));
+      svg.appendChild(svgEl("path", { d: d, fill: "none", stroke: "url(#" + id + ")", "stroke-width": "2", "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    }
+    var cross = svgEl("line", { y1: pt, y2: H - pb, class: "cross" });
+    var dot = svgEl("circle", { r: 4, class: "dot" });
+    svg.appendChild(cross);
+    svg.appendChild(dot);
+    var tip = h("div", { class: "chart-tip" });
+    function show(e) {
+      var r = svg.getBoundingClientRect();
+      var px = ((e.clientX - r.left) / r.width) * W;
+      var i = Math.round(((px - pl) / (W - pl - pr)) * (points.length - 1));
+      i = Math.max(0, Math.min(points.length - 1, i));
+      var p = points[i];
+      cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i));
+      dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(p.v));
+      tip.textContent = shortDay(p.day) + " · " + fmt(p.v) + unit;
+      tip.style.left = ((x(i) / W) * 100) + "%";
+      wrap.classList.add("hover");
+    }
+    svg.addEventListener("pointermove", show);
+    svg.addEventListener("pointerdown", show);
+    svg.addEventListener("pointerleave", function () { wrap.classList.remove("hover"); });
+    append(wrap, h("div", { class: "chart-box" }, svg, tip));
+    return wrap;
+  }
+
+  function fmtInt(v) { return String(Math.round(v)); }
+  function fmtStars(v) { return v === null || v === undefined ? "–" : Number(v).toFixed(v % 1 ? 2 : 1).replace(/0$/, "").replace(".", ","); }
+
+  // Reparto de estrellas de las reseñas nuevas que Google deja ver.
+  function starsBlock(stars, count, note) {
+    var max = Math.max(1, stars[1], stars[2], stars[3], stars[4], stars[5]);
+    return h("div", { class: "chart" },
+      h("div", { class: "chart-head" }, h("strong", { text: "Valoración de las reseñas nuevas" }), h("span", { text: count + (count === 1 ? " vista" : " vistas") })),
+      count ? h("div", { class: "starbars" }, [5, 4, 3, 2, 1].map(function (n) {
+        return h("div", { class: "starbar" },
+          h("span", { class: "lbl", text: n + "★" }),
+          h("span", { class: "track" }, h("span", { class: "fill", style: { width: ((stars[n] / max) * 100) + "%" } })),
+          h("b", { text: String(stars[n]) }));
+      })) : null,
+      h("p", { class: "hint", style: { margin: "8px 2px 0" }, text: note }));
+  }
+
+  var STARS_NOTE = "Google solo enseña 5 reseñas por negocio (las que él elige), así que aquí salen las estrellas de las reseñas nuevas que han aparecido entre esas 5. La nota media sí es la de todas.";
+
+  // Apuntar a mano nº de reseñas y nota (lo que se ve en la ficha de Google Maps).
+  function manualForm(c, r) {
+    var cnt = h("input", { type: "number", inputmode: "numeric", min: "0", placeholder: r.count !== null ? String(r.count) : "Ej. 343", "aria-label": "Número de reseñas" });
+    var rat = h("input", { type: "text", inputmode: "decimal", placeholder: r.rating ? fmtRating(r.rating) : "Ej. 4,9", "aria-label": "Nota media" });
+    var btn = h("button", { class: "btn btn-primary", type: "button", text: "Guardar" });
+    var err = h("div");
+    btn.addEventListener("click", function () {
+      btn.disabled = true;
+      api("/api/stats?code=" + encodeURIComponent(c.slug), "POST", { count: cnt.value, rating: rat.value }).then(function () {
+        toast("Reseñas apuntadas");
+        return loadClients().then(function () {
+          var fresh = (state.clients || []).find(function (x) { return x.slug === c.slug; });
+          if (fresh) openEditor(fresh);
+        });
+      }).catch(function (e) {
+        if (e.status === 401) return boot();
+        btn.disabled = false;
+        err.replaceChildren(); append(err, errorBox(e.message));
+      });
+    });
+    return h("details", { class: "manual", open: r.count === null && !r.hasKey ? "" : null },
+      h("summary", { text: "Apuntar reseñas a mano" }),
+      h("div", { class: "manual-row" },
+        h("label", null, h("span", { text: "Reseñas" }), cnt),
+        h("label", null, h("span", { text: "Nota" }), rat),
+        btn),
+      err);
+  }
+
+  function overviewPanel() {
+    var box = h("section", { class: "panel stats-panel overview", style: { "--i": 1 } }, h("h3", null, icon("star"), "Reseñas de todos los clientes"), h("p", { class: "hint", text: "Cargando…" }));
+    api("/api/stats?all=1").then(function (d) {
+      box.replaceChildren(h("h3", null, icon("star"), "Reseñas de todos los clientes"));
+      if (!d.days.length) {
+        append(box, h("p", { class: "hint", text: d.hasKey
+          ? "Aún no hay datos. Se empiezan a guardar al asignar una tarjeta con su Place ID (y cada día a las 8:00)."
+          : "Aún no hay datos. Apunta las reseñas de cada cliente en su ficha (Estadísticas → Apuntar reseñas) o conecta SerpApi (SERPAPI_KEY en Vercel) para que se guarden solas." }));
+        return;
+      }
+      var days = d.days;
+      append(box, [
+        chart("Reseñas generadas (acumulado)", days.map(function (p) { return { day: p.day, v: p.generated }; }), { format: fmtInt }),
+        chart("Reseñas nuevas por día", days.map(function (p) { return { day: p.day, v: p.new }; }), { kind: "bar", format: fmtInt }),
+        chart("Nota media de los clientes", days.map(function (p) { return { day: p.day, v: p.rating }; }), { format: fmtStars, unit: " ★", step: 0.1 }),
+        starsBlock(d.new_reviews.stars, d.new_reviews.count, STARS_NOTE),
+        d.clients.length ? h("div", { class: "chart" },
+          h("div", { class: "chart-head" }, h("strong", { text: "Por cliente" }), h("span", { text: "generadas · nota" })),
+          h("ul", { class: "rank" }, d.clients.map(function (c) {
+            return h("li", null, h("span", { class: "rn", text: c.name }), h("b", { text: "+" + c.generated }), h("span", { class: "rr", text: "★ " + fmtRating(c.rating) }));
+          }))) : null]);
+    }).catch(function (e) {
+      if (e.status === 401) return boot();
+      box.replaceChildren(h("h3", null, icon("star"), "Reseñas de todos los clientes"), errorBox(e.message));
+    });
+    return box;
+  }
+
+  // ---------- estadísticas de una tarjeta ----------
+  function fmtRating(r) { return r ? r.toFixed(1).replace(".", ",") : "–"; }
+  function fmtDate(iso) {
+    if (!iso) return "";
+    try { return new Date(iso).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" }); } catch (e) { return iso.slice(0, 10); }
+  }
+
+  function statsPanel(c) {
+    var box = h("section", { class: "panel stats-panel", style: { "--i": 0 } },
+      h("h3", null, icon("star"), "Estadísticas"),
+      h("p", { class: "hint", text: "Cargando…" }));
+    api("/api/stats?code=" + encodeURIComponent(c.slug)).then(function (d) {
+      var r = d.reviews, sc = d.scans;
+      var last30 = sc.days.reduce(function (s, x) { return s + x.n; }, 0);
+      var max = Math.max(1, Math.max.apply(null, sc.days.map(function (x) { return x.n; })));
+      var known = sc.ios + sc.android + sc.otros;
+      var pct = function (n) { return known ? Math.round((n / known) * 100) + "%" : "–"; };
+
+      var reviewBlock;
+      var src = r.source || {};
+      var srcNote = src.provider === "serpapi"
+        ? "Se actualiza solo con SerpApi (plan gratis: " + src.used + " de " + src.monthly + " consultas usadas este mes)."
+        : src.provider === "google" ? "Se actualiza solo cada día con Google." : "Sin actualización automática: apunta las reseñas a mano cuando quieras.";
+      if (r.count === null && (!r.hasKey || !r.place_id)) {
+        reviewBlock = h("div", null,
+          h("p", { class: "hint", text: !r.hasKey
+            ? "Apunta cuántas reseñas y qué nota tiene hoy en Google. Ese día cuenta como el inicio; cada vez que lo apuntes se añade un punto a las gráficas."
+            : "Para que se actualice solo, busca el negocio en el apartado 2 (se rellena el Place ID) y guarda. También puedes apuntarlo a mano." }),
+          manualForm(c, r));
+      } else if (r.count === null) {
+        reviewBlock = h("div", null, errorBox(r.error ? r.error : "Aún no hay datos de reseñas."), manualForm(c, r));
+      } else {
+        var dRating = r.base_rating ? r.rating - r.base_rating : 0;
+        reviewBlock = h("div", null,
+          h("div", { class: "mini-stats big" },
+            h("div", { class: "stat", style: { "--i": 0 } }, h("b", { class: "grad-text", text: "+" + r.generated }), h("span", { text: "reseñas generadas" })),
+            h("div", { class: "stat", style: { "--i": 1 } }, h("b", { text: "★ " + fmtRating(r.rating) }), h("span", { text: r.count + " reseñas en Google" }))),
+          h("p", { class: "hint", style: { margin: "10px 2px 0" }, text:
+            "Desde el " + fmtDate(r.base_at) + ": de " + r.base + " a " + r.count + " reseñas" +
+            (Math.abs(dRating) >= 0.05 ? ", nota " + fmtRating(r.base_rating) + " → " + fmtRating(r.rating) : "") +
+            (sc.total && r.generated ? ". Aprox. " + Math.round((r.generated / sc.total) * 100) + "% de las visitas acaban en reseña." : ".") +
+            " Cuenta todas las reseñas nuevas del negocio, no solo las de la tarjeta." }),
+          r.error ? errorBox("No se pudo actualizar ahora: " + r.error) : null,
+          chart("Número de reseñas", r.history.map(function (p) { return { day: p.day, v: p.count }; }), { format: fmtInt }),
+          chart("Reseñas nuevas por día", r.history.map(function (p) { return { day: p.day, v: p.new }; }), { kind: "bar", format: fmtInt }),
+          chart("Nota media en Google", r.history.map(function (p) { return { day: p.day, v: p.rating }; }), { format: fmtStars, unit: " ★", step: 0.1 }),
+          src.provider === "google" ? starsBlock(r.new_reviews.stars, r.new_reviews.count, STARS_NOTE) : null,
+          h("p", { class: "hint", style: { margin: "12px 2px 0" }, text: srcNote }),
+          manualForm(c, r));
+      }
+
+      var bars = h("div", { class: "bars", role: "img", "aria-label": last30 + " visitas en los últimos 30 días" },
+        sc.days.map(function (x) {
+          return h("span", { class: "bar" + (x.n ? "" : " zero"), style: { "--h": Math.max(4, Math.round((x.n / max) * 100)) + "%" }, title: x.day + ": " + x.n });
+        }));
+
+      box.replaceChildren();
+      append(box, [
+        h("h3", null, icon("star"), "Estadísticas"),
+        reviewBlock,
+        h("div", { class: "mini-stats" },
+          h("div", { class: "stat" }, h("b", { text: String(sc.total) }), h("span", { text: "visitas totales (QR + NFC)" })),
+          h("div", { class: "stat" }, h("b", { style: { "font-size": "1.05rem", "padding": "6px 0" }, text: timeAgo(c.last_scan) }), h("span", { text: "última visita" }))),
+        h("div", { class: "chart-head" }, h("strong", { text: "Últimos 30 días" }), h("span", { text: last30 + (last30 === 1 ? " visita" : " visitas") })),
+        bars,
+        known ? h("div", { class: "split" },
+          h("span", null, "iPhone ", h("b", { text: pct(sc.ios) })),
+          h("span", null, "Android ", h("b", { text: pct(sc.android) })),
+          sc.otros ? h("span", null, "Otros ", h("b", { text: pct(sc.otros) })) : null) : null]);
+    }).catch(function (e) {
+      if (e.status === 401) return boot();
+      box.replaceChildren(h("h3", null, icon("star"), "Estadísticas"), errorBox(e.message));
+    });
+    return box;
   }
 
   // Busca el negocio (nombre exacto, enlace de Google Maps o Place ID) y saca su enlace de reseña.
