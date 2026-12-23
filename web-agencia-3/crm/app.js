@@ -544,12 +544,19 @@
     var hi = Math.max.apply(null, vals);
     if (opts.kind === "bar") lo = 0;
     if (hi === lo) { hi = lo + (opts.step || 1); if (opts.kind !== "bar" && opts.min === undefined) lo = Math.max(0, lo - (opts.step || 1)); }
-    var x = function (i) { return pl + (points.length === 1 ? 0 : (i / (points.length - 1)) * (W - pl - pr)); };
+    var isBar = opts.kind === "bar";
+    var plotW = W - pl - pr;
+    var slot = plotW / points.length;
+    // Barras: cada día ocupa su hueco, dentro del eje. Líneas: de borde a borde.
+    var x = isBar
+      ? function (i) { return pl + (i + 0.5) * slot; }
+      : function (i) { return pl + (points.length === 1 ? 0 : (i / (points.length - 1)) * plotW); };
     var y = function (v) { return pt + (1 - (v - lo) / (hi - lo)) * (H - pt - pb); };
     var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, class: "chart-svg", role: "img", "aria-label": title + ": de " + fmt(vals[0]) + " a " + fmt(last) + unit });
     var id = "cg" + (++gradN);
     var defs = svgEl("defs");
-    var lg = svgEl("linearGradient", { id: id, x1: "0", x2: "1", y1: "0", y2: "0" });
+    // En coordenadas del gráfico: con "objectBoundingBox" una línea plana (nota constante) no se pinta.
+    var lg = svgEl("linearGradient", { id: id, gradientUnits: "userSpaceOnUse", x1: pl, x2: W - pr, y1: 0, y2: 0 });
     lg.appendChild(svgEl("stop", { offset: "0", "stop-color": "#8b5cf6" }));
     lg.appendChild(svgEl("stop", { offset: "1", "stop-color": "#e879f9" }));
     defs.appendChild(lg);
@@ -561,12 +568,12 @@
       svg.appendChild(t);
     });
     [0, points.length - 1].forEach(function (i, k) {
-      var t = svgEl("text", { x: x(i), y: H - 5, "text-anchor": k ? "end" : "start", class: "axis" });
+      var t = svgEl("text", { x: isBar ? (k ? W - pr : pl) : x(i), y: H - 5, "text-anchor": k ? "end" : "start", class: "axis" });
       t.textContent = shortDay(points[i].day);
       svg.appendChild(t);
     });
-    var bw = Math.max(2, (W - pl - pr) / points.length - 2);
-    if (opts.kind === "bar") {
+    var bw = Math.max(2, Math.min(28, slot - Math.max(2, slot * 0.25)));
+    if (isBar) {
       points.forEach(function (p, i) {
         var top = y(p.v), bh = Math.max(p.v ? 2 : 1, y(0) - top);
         svg.appendChild(svgEl("rect", { x: x(i) - bw / 2, y: y(0) - bh, width: bw, height: bh, rx: Math.min(3, bw / 2), fill: p.v ? "url(#" + id + ")" : "rgba(196,181,253,.18)" }));
@@ -584,7 +591,7 @@
     function show(e) {
       var r = svg.getBoundingClientRect();
       var px = ((e.clientX - r.left) / r.width) * W;
-      var i = Math.round(((px - pl) / (W - pl - pr)) * (points.length - 1));
+      var i = isBar ? Math.floor((px - pl) / slot) : Math.round(((px - pl) / plotW) * (points.length - 1));
       i = Math.max(0, Math.min(points.length - 1, i));
       var p = points[i];
       cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i));
